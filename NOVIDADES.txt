@@ -1,6 +1,13 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.6.1 - 14/12/2026
+-------------------------
+- Balão do Simples Nacional: agora aparece em toda empresa com regime "Simples
+  Nacional". Se os anexos ainda não foram marcados, o balão pede para marcá-los ali
+  mesmo (para quem tem permissão de cadastrar empresas) e, ao salvar, já mostra o
+  faturamento, o RBT12 e a alíquota.
+
 Versão 1.6 - 14/12/2026
 -----------------------
 - E-mail ao cliente: quando uma empresa é finalizada, o AsseCheck cria um rascunho

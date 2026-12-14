@@ -30,7 +30,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 import simples
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 
 
 # --------------------------------------------------------------------------
@@ -398,6 +398,7 @@ def inject():
         "PERFIS": PERFIS,
         "n_pedidos": n_pedidos,
         "n_rascunhos": n_rascunhos(),
+        "ANEXOS": simples.ANEXOS,
         "comp_fechada": comp_fechada,
         "user": g.get("user"),
         "comp": comp_atual() if g.get("user") else None,
@@ -882,7 +883,12 @@ def tarefa(empresa_id):
         "FROM pedidos_reabertura p LEFT JOIN usuarios us ON us.id=p.solicitante_id "
         "LEFT JOIN usuarios ud ON ud.id=p.destinatario_id LEFT JOIN usuarios ur ON ur.id=p.resolvido_por "
         "WHERE p.tarefa_id=? ORDER BY p.id DESC", (t["id"],)).fetchall()
-    painel = painel_simples(emp, t) if anexos_de(emp) else None
+    if anexos_de(emp):
+        painel = painel_simples(emp, t)
+    elif "simples" in (emp["regime"] or "").lower():
+        painel = {"sem_anexos": True}  # balão pede para marcar os anexos
+    else:
+        painel = None
     emails_t = db().execute("SELECT m.*, u.nome AS enviado_por_nome FROM emails m LEFT JOIN usuarios u "
                             "ON u.id=m.enviado_por WHERE m.tarefa_id=? ORDER BY m.id", (t["id"],)).fetchall()
     return render_template("tarefa.html", emp=emp, t=t, tf=t_full[0] if t_full else None, itens=itens, s=painel,
@@ -1011,6 +1017,22 @@ def painel_simples(emp, t):
     return {"anexos": anexos, "calc": calc, "rbt12": rbt12, "modo": modo, "n_meses": n_meses,
             "historico": historico, "receita_mes": receita_mes, "total": round(sum(c["total"] for c in calc), 2),
             "avisos": simples.avisos(rbt12), "rbt12_informado": t["rbt12_informado"]}
+
+
+@app.route("/empresa/<int:empresa_id>/anexos", methods=["POST"])
+@perm_required("empresas")
+def definir_anexos(empresa_id):
+    emp = db().execute("SELECT * FROM empresas WHERE id=?", (empresa_id,)).fetchone()
+    if emp is None:
+        abort(404)
+    anexos = anexos_do_form()
+    exp = 1 if request.form.get("exportacao") else 0
+    db().execute("UPDATE empresas SET anexos=?, exportacao=? WHERE id=?", (anexos, exp, empresa_id))
+    log("Alterou empresa", empresa_id, detalhe=f"{emp['nome']}; anexos: {anexos.replace(',', ', ') or 'nenhum'}; "
+        f"exportação: {'sim' if exp else 'não'}")
+    db().commit()
+    flash("Anexos do Simples salvos." if anexos else "Marque pelo menos um anexo.", "ok" if anexos else "erro")
+    return redirect(url_for("tarefa", empresa_id=empresa_id))
 
 
 @app.route("/empresa/<int:empresa_id>/faturamento", methods=["POST"])

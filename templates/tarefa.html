@@ -161,6 +161,22 @@
   </tbody>
 </table>
 {% if s %}</div>
+{% if s.sem_anexos %}
+<aside class="balao">
+  <h3>Simples Nacional <small>{{ comp|comp }}</small></h3>
+  <p class="balao-info">Para calcular o faturamento, o RBT12 e a alíquota, marque em qual(is) anexo(s) a empresa fatura.</p>
+  {% if pode('empresas') %}
+  <form method="post" action="{{ url_for('definir_anexos', empresa_id=emp.id) }}" class="balao-campos">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}">
+    {% for a, nome in ANEXOS.items() %}<label class="check"><input type="checkbox" name="anexos" value="{{ a }}"> {{ nome }}</label>{% endfor %}
+    <label class="check"><input type="checkbox" name="exportacao"> Tem receita de exportação</label>
+    <button class="btn primario">Salvar anexos</button>
+  </form>
+  {% else %}
+  <p class="aviso-senha">Peça a quem cadastra empresas para marcar os anexos desta empresa.</p>
+  {% endif %}
+</aside>
+{% else %}
 <aside class="balao" id="balao-simples" data-url="{{ url_for('faturamento', empresa_id=emp.id) }}" data-csrf="{{ csrf() }}">
   <h3>Simples Nacional <small>{{ comp|comp }}</small></h3>
   <p class="balao-info">Anexo(s): <strong>{{ s.anexos|join(', ') }}</strong> · Exportação: <strong>{{ 'sim' if emp.exportacao else 'não' }}</strong>
@@ -184,6 +200,7 @@
   <div id="simples-resultado">{% include "_simples_resultado.html" %}</div>
   <p class="balao-rodape"><small>Cálculo pela LC 123/2006 (Anexos I a V). Fator R não é calculado: o anexo é o do cadastro.</small></p>
 </aside>
+{% endif %}
 </div>
 {% endif %}
 {% endblock %}
