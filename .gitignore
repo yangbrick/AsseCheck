@@ -5,6 +5,8 @@ dist/
 *.spec
 AsseCheck.exe
 versoes/
+backups/
+logs_exportados/
 AsseCheck - novidades.txt
 assecheck.db
 assecheck.db-*

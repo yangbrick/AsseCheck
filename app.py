@@ -20,7 +20,7 @@ from flask import (Flask, Response, abort, flash, g, redirect, render_template,
                    request, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 
 
 # --------------------------------------------------------------------------
@@ -1128,7 +1128,74 @@ def logs():
     rows = db().execute(sql + " LIMIT 1000", args).fetchall()
     usuarios = db().execute("SELECT * FROM usuarios ORDER BY nome").fetchall()
     acoes = [r[0] for r in db().execute("SELECT DISTINCT acao FROM logs ORDER BY acao").fetchall()]
-    return render_template("logs.html", rows=rows, f=f, usuarios=usuarios, acoes=acoes)
+    exportado_ate = int(get_config("log_exportado_ate", "0") or 0)
+    n_apagaveis = db().execute("SELECT COUNT(*) FROM logs WHERE id<=?", (exportado_ate,)).fetchone()[0]
+    return render_template("logs.html", rows=rows, f=f, usuarios=usuarios, acoes=acoes, n_apagaveis=n_apagaveis,
+                           exportado_arquivo=get_config("log_exportado_arquivo", ""),
+                           exportado_em=get_config("log_exportado_em", ""))
+
+
+def get_config(chave, padrao=None):
+    r = db().execute("SELECT valor FROM config WHERE chave=?", (chave,)).fetchone()
+    return r[0] if r else padrao
+
+
+def set_config(chave, valor):
+    db().execute("INSERT INTO config(chave, valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor",
+                 (chave, str(valor)))
+
+
+@app.route("/logs/exportar-txt")
+@admin_required
+def logs_exportar_txt():
+    rows = db().execute(
+        "SELECT l.*, u.nome AS usuario, e.nome AS empresa, e.codigo FROM logs l "
+        "LEFT JOIN usuarios u ON u.id=l.usuario_id LEFT JOIN empresas e ON e.id=l.empresa_id ORDER BY l.id").fetchall()
+    ate_id = rows[-1]["id"] if rows else 0
+    linhas = [f"ASSECHECK - EXPORTAÇÃO DO LOG",
+              f"Exportado em {datetime.now().strftime('%d/%m/%Y %H:%M:%S')} por {g.user['nome']}",
+              f"{len(rows)} registro(s)", "=" * 100]
+    for r in rows:
+        partes = [f_dt(r["criado_em"]) + (r["criado_em"][-3:] if r["criado_em"] else ""), r["usuario"] or "—",
+                  r["acao"]]
+        if r["empresa_id"]:
+            partes.append(f"Empresa: {(r['codigo'] + ' · ') if r['codigo'] else ''}{r['empresa'] or r['empresa_id']}")
+        if r["competencia"]:
+            partes.append(f"Comp.: {fmt_comp(r['competencia'])}")
+        if r["detalhe"]:
+            partes.append(r["detalhe"])
+        if r["ip"]:
+            partes.append(f"IP {r['ip']}")
+        linhas.append(" | ".join(partes))
+    texto = "\r\n".join(linhas) + "\r\n"
+    nome = f"log_assecheck_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
+    pasta = os.path.join(DATA_DIR, "logs_exportados")
+    os.makedirs(pasta, exist_ok=True)
+    with open(os.path.join(pasta, nome), "w", encoding="utf-8-sig", newline="") as fh:
+        fh.write(texto)
+    set_config("log_exportado_ate", ate_id)
+    set_config("log_exportado_arquivo", nome)
+    set_config("log_exportado_em", agora())
+    log("Exportou log para TXT", detalhe=f"{len(rows)} registro(s) → logs_exportados\\{nome}")
+    db().commit()
+    return Response(texto.encode("utf-8-sig"), mimetype="text/plain; charset=utf-8",
+                    headers={"Content-Disposition": f"attachment; filename={nome}"})
+
+
+@app.route("/logs/apagar", methods=["POST"])
+@admin_required
+def logs_apagar():
+    ate_id = int(get_config("log_exportado_ate", "0") or 0)
+    if not ate_id:
+        flash("Exporte o log para TXT antes de apagar.", "erro")
+        return redirect(url_for("logs"))
+    n = db().execute("DELETE FROM logs WHERE id<=?", (ate_id,)).rowcount
+    arq = get_config("log_exportado_arquivo", "")
+    set_config("log_exportado_ate", 0)
+    log("Apagou o log", detalhe=f"{n} registro(s) apagado(s), exportados antes em logs_exportados\\{arq}")
+    db().commit()
+    flash(f"{n} registro(s) apagado(s). A cópia está em logs_exportados\\{arq}.", "ok")
+    return redirect(url_for("logs"))
 
 
 def csv_response(nome, cab, linhas):
