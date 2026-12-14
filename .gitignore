@@ -5,6 +5,7 @@ dist/
 *.spec
 AsseCheck.exe
 versoes/
+AsseCheck - novidades.txt
 assecheck.db
 assecheck.db-*
 _backup_tmp_*

@@ -1,0 +1,29 @@
+ASSECHECK - O QUE MUDOU EM CADA VERSÃO
+======================================
+
+Versão 1.2 - 14/12/2026
+-----------------------
+- O checklist salva sozinho: cada item é gravado no momento em que é marcado
+  (a observação é gravada ao sair do campo). Não existe mais botão "Salvar".
+- A empresa passa para "Em andamento" na primeira marcação, com o horário de início.
+- Removido o botão "Marcar pendentes como Feito".
+- Usuário e supervisor podem adicionar itens próprios ao checklist de uma empresa
+  e remover itens do modelo para aquela empresa (com opção de restaurar).
+  Essas mudanças ficam gravadas na empresa e valem para todas as competências.
+- Todas essas alterações ficam registradas no log.
+- O .exe anterior passa a ser guardado em versoes\AsseCheck_vN a cada atualização,
+  junto com este arquivo de novidades.
+
+Versão 1.1 - 14/12/2026 (não chegou a ser instalada)
+----------------------------------------------------
+- Backup automático do .exe anterior na pasta versoes.
+- Opção "host" no config.json (uso técnico, para testes).
+
+Versão 1.0 - 14/12/2026
+-----------------------
+- Primeira versão: login e senha, perfis Usuário e Supervisor.
+- Cada usuário vê só as suas empresas.
+- Tela inicial com empresas pendentes e percentual do total.
+- Checklist fiscal por empresa e competência (modelo provisório).
+- Ações em lote, registro de usuário/data/tempo ao finalizar.
+- Supervisor: andamento por usuário, logs de todos, exportação CSV, backup do banco.

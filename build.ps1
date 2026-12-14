@@ -28,8 +28,16 @@ if (Test-Path $exe) {
   $pasta = Join-Path $versoes ("AsseCheck_v" + ($n + 1))
   New-Item -ItemType Directory -Force $pasta | Out-Null
   Copy-Item $exe $pasta -Force
+  # junto vai o arquivo de novidades que acompanhava o exe anterior
+  $novAntigo = Join-Path $Destino "AsseCheck - novidades.txt"
+  if (Test-Path $novAntigo) { Copy-Item $novAntigo (Join-Path $pasta "novidades.txt") -Force }
+  # cópia de segurança do banco antes de a versão nova atualizá-lo
+  Get-ChildItem $Destino -Filter "assecheck.db*" | ForEach-Object {
+    Copy-Item $_.FullName (Join-Path $pasta ("antes_da_atualizacao_" + $_.Name)) -Force
+  }
   Write-Host "Backup do exe anterior: $pasta"
 }
 
 Copy-Item build\dist\AsseCheck.exe $exe -Force
+Copy-Item (Join-Path $PSScriptRoot "NOVIDADES.txt") (Join-Path $Destino "AsseCheck - novidades.txt") -Force
 Write-Host "OK: $exe"
