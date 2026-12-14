@@ -1,9 +1,38 @@
 {% extends "base.html" %}
-{% block title %}Pedidos de reabertura{% endblock %}
+{% block title %}Pedidos{% endblock %}
 {% block content %}
-<h1>Pedidos de reabertura</h1>
+<h1>Pedidos</h1>
+{% if pode('empresas') %}
+<h2>Alterações de cadastro</h2>
+<table class="tabela">
+  <thead><tr><th>Data</th><th>Empresa</th><th>Pedido por</th><th>Para</th><th>Alteração (atual → pedido)</th><th>Motivo</th><th>Responder</th></tr></thead>
+  <tbody>
+  {% for p, difs in cad %}
+    <tr class="{{ 'destaque' if p.status == 'pendente' and p.destinatario_id == user.id }}">
+      <td class="data">{{ p.criado_em|dt }}</td>
+      <td><a href="{{ url_for('admin_empresa', eid=p.empresa_id) }}">{{ p.codigo ~ ' · ' if p.codigo }}{{ p.empresa }}</a></td>
+      <td>{{ p.solicitante }}</td><td>{{ p.destinatario }}{% if p.destinatario_id == user.id %} <small class="tag">você</small>{% endif %}</td>
+      <td><small>{% for nome, antes, depois in difs %}<b>{{ nome }}</b>: {{ antes }} → {{ depois }}{% if not loop.last %}<br>{% endif %}{% endfor %}</small></td>
+      <td>{{ p.motivo or '' }}</td>
+      <td>{% if p.status == 'pendente' %}
+        <form method="post" class="form-linha">
+          <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="tipo" value="cadastro">
+          <input type="hidden" name="pedido_id" value="{{ p.id }}">
+          <input name="resposta" placeholder="Resposta (opcional)" size="14">
+          <button class="btn primario" name="acao" value="aprovar">Aprovar</button>
+          <button class="btn" name="acao" value="recusar">Recusar</button>
+        </form>
+        {% else %}{{ STATUS_PEDIDO[p.status] }} <small>{{ p.resolvido_por_nome or '' }} {{ p.resolvido_em|dt }}{{ ': ' ~ p.resposta if p.resposta }}</small>{% endif %}</td>
+    </tr>
+  {% else %}<tr><td colspan="7" class="vazio">Nenhum pedido de alteração de cadastro.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% if pode('reabrir') %}
+<h2>Reabertura de empresas</h2>
 
-<h2>Aguardando resposta</h2>
+<h3>Aguardando resposta</h3>
 <table class="tabela">
   <thead><tr><th>Data</th><th>Empresa</th><th>Comp.</th><th>Pedido por</th><th>Para</th><th>Motivo</th><th>Responder</th></tr></thead>
   <tbody>
@@ -30,7 +59,7 @@
 </table>
 <p><small>A competência do pedido pode ser diferente da selecionada no topo. Para abrir a empresa naquela competência, troque a competência no topo.</small></p>
 
-<h2>Respondidos (últimos 100)</h2>
+<h3>Respondidos (últimos 100)</h3>
 <table class="tabela compacta">
   <thead><tr><th>Data</th><th>Empresa</th><th>Comp.</th><th>Pedido por</th><th>Para</th><th>Motivo</th><th>Situação</th><th>Resposta</th></tr></thead>
   <tbody>
@@ -42,4 +71,5 @@
   {% endfor %}
   </tbody>
 </table>
+{% endif %}
 {% endblock %}

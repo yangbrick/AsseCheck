@@ -21,7 +21,7 @@
   {% else %}
   <div class="perms">
     {% for p, desc in PERMISSOES %}
-      <label class="check"><input type="checkbox" name="perms" value="{{ p }}" {{ 'checked' if p in perms_u }}> {{ desc }}</label>
+      <label class="check {{ 'so-sup' if p in SO_SUPERVISOR }}"><input type="checkbox" name="perms" value="{{ p }}" {{ 'checked' if p in perms_u }}> {{ desc }}{% if p in SO_SUPERVISOR %} <small class="tag">só vale para Supervisor</small>{% endif %}</label>
     {% endfor %}
     <label class="check"><input type="checkbox" name="padrao_perfil"> <em>Voltar às permissões padrão do perfil escolhido</em></label>
   </div>

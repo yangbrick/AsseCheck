@@ -174,8 +174,25 @@
     });
     var msg = ed.querySelector('.ed-msg');
     if (msg) msg.addEventListener('change', function () {
-      var t = document.getElementById('msg-' + msg.value);
+      var t = document.getElementById('msg-' + msg.value), op = msg.selectedOptions[0], f = ed.closest('form');
       if (t) insere(t.innerHTML);
+      if (f && op) {
+        if (op.dataset.assunto && f.assunto) f.assunto.value = op.dataset.assunto;
+        ['cc', 'cco'].forEach(function (k) {
+          if (!op.dataset[k] || !f[k]) return;
+          var atuais = f[k].value.split(/[;,\s]+/).filter(Boolean);
+          op.dataset[k].split(/[;,\s]+/).filter(Boolean).forEach(function (e) {
+            if (atuais.map(function (x) { return x.toLowerCase(); }).indexOf(e.toLowerCase()) < 0) atuais.push(e);
+          });
+          f[k].value = atuais.join('; ');
+        });
+        if (op.dataset.anexos) {
+          var h = document.createElement('input');
+          h.type = 'hidden'; h.name = 'anexos_msg'; h.value = msg.value; f.appendChild(h);
+          var aviso = f.querySelector('.aviso-anexos-msg');
+          if (aviso) aviso.hidden = false;
+        }
+      }
       msg.value = '';
     });
     var ass = ed.querySelector('.ed-assinatura');

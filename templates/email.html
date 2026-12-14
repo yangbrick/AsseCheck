@@ -13,9 +13,9 @@
 
 {% if m.status == 'enviado' %}
 <div class="email-lido">
-  <p><strong>Para:</strong> {{ m.para }}{% if m.cc %} · <strong>Cc:</strong> {{ m.cc }}{% endif %}</p>
-  <p><strong>Assunto:</strong> {{ m.assunto }}</p>
-  <div class="email-corpo">{{ m.corpo|safe }}</div>
+  <p><strong>Para:</strong> {{ m.para }}{% if m.cc %} · <strong>Cc:</strong> {{ m.cc }}{% endif %}{% if m.cco %} · <strong>Cco:</strong> {{ m.cco }}{% endif %}</p>
+  <p><strong>Assunto:</strong> {{ m.assunto_enviado or m.assunto }}</p>
+  <div class="email-corpo">{{ (m.corpo_enviado or m.corpo)|safe }}</div>
   {% if anexos %}<p><strong>Anexos:</strong> {% for a in anexos %}<a href="{{ url_for('email_anexo', eid=m.id, i=loop.index0) }}" target="_blank">{{ a.nome }}</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
 </div>
 <form method="post" class="acoes">
@@ -28,9 +28,11 @@
   <div class="email-cab">
     <label>Para<input name="para" value="{{ m.para or '' }}" placeholder="e-mail da empresa (vários separados por ;)"></label>
     <label>Cc<input name="cc" value="{{ m.cc or '' }}" placeholder="opcional"></label>
+    <label>Cco <small>(cópia oculta)</small><input name="cco" value="{{ m.cco or '' }}" placeholder="opcional"></label>
     <label>Assunto<input name="assunto" value="{{ m.assunto or '' }}"></label>
   </div>
   {{ editor('corpo', m.corpo or '', 320, mensagens, assinatura) }}
+  <p><small><code>{cumprimento}</code> vira Bom dia, Boa tarde ou Boa noite na hora do envio (também <code>{data_envio}</code> e <code>{hora_envio}</code>). Ao inserir uma mensagem pronta, o assunto, o Cc, o Cco e os anexos dela também entram.</small></p>
   <fieldset class="anexos-email"><legend>Anexos</legend>
     {% for a in anexos %}
       <label class="check {{ '' if a.existe else 'faltando' }}"><input type="checkbox" name="manter_anexo" value="{{ loop.index0 }}" checked>
@@ -38,6 +40,7 @@
         <small>{% if a.existe %}{{ (a.tamanho / 1024)|round(0)|int }} KB · {{ a.caminho }}{% else %}não encontrado: {{ a.caminho }}{% endif %}</small></label>
     {% else %}<p class="vazio">Nenhum anexo. Desmarcar um anexo tira ele do e-mail ao salvar.</p>
     {% endfor %}
+    <p class="aviso-anexos-msg aviso info" hidden>Os anexos da mensagem pronta entram quando você salvar o rascunho.</p>
     <label>Adicionar arquivos<input type="file" name="novos_anexos" multiple></label>
   </fieldset>
   <div class="acoes">

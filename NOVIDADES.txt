@@ -1,6 +1,32 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.7 - 14/12/2026
+-----------------------
+- Permissões: cadastro de empresas, log e reabertura só valem para o Administrador
+  e para Supervisores com a permissão. Usuário comum não recebe essas permissões.
+- Pedido de alteração de cadastro: quem não tem permissão ajusta os campos (anexos,
+  exportação, e-mail, pasta, regime...) e envia para um supervisor; a alteração só
+  vale depois que ele aprovar em "Pedidos", que mostra o antes e o depois.
+- Reabertura: o usuário escolhe entre os supervisores com permissão, que vêem o
+  motivo em "Pedidos" e aprovam; só depois disso a empresa pode ser editada.
+- Mensagens prontas agora têm assunto, Cc, Cco e anexos próprios. Ao inserir uma
+  no e-mail, entram o texto (no cursor), o assunto, os endereços e os anexos.
+- Partes condicionais: marque uma mensagem como "parte condicional" (ex.: DIFAL,
+  CRF, IRRF, PIS, COFINS). Na tela da empresa aparece "O que teve nesta
+  competência"; o que for marcado entra no mesmo e-mail. Também pode entrar
+  sozinha quando o anexo dela for encontrado. Use {partes} no texto para escolher
+  onde elas entram.
+- Novas variáveis: {cumprimento} (Bom dia/Boa tarde/Boa noite pelo horário do
+  envio), {competencia_anterior}, {competencia_seguinte}, {mes_anterior},
+  {regime}, {responsaveis}, {faturamento}, {rbt12}, {aliquota}, {vencimento_das},
+  {data_envio}, {hora_envio}, {hoje}, {finalizado_em}, {escritorio}.
+- Cco (cópia oculta) no e-mail e Cc/Cco padrão na configuração.
+- Caminhos dos anexos: competência anterior ({aaaa_ant} {mm_ant}) e seguinte
+  ({aaaa_prox} {mm_prox}), além de AAAA e MM da atual.
+- Cada empresa pode ter seus próprios caminhos de anexos, gerais e por mensagem,
+  no cadastro da empresa.
+
 Versão 1.6.1 - 14/12/2026
 -------------------------
 - Balão do Simples Nacional: agora aparece em toda empresa com regime "Simples

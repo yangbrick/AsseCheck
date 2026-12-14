@@ -7,6 +7,7 @@
   <span class="st {{ t.status }}">{{ STATUS_TAREFA[t.status] }}</span>
   {% if emp.cnpj %}<span>CNPJ {{ emp.cnpj }}</span>{% endif %}
   {% if emp.regime %}<span>{{ emp.regime }}</span>{% endif %}
+  <span>{% if pode('empresas') %}<a href="{{ url_for('admin_empresa', eid=emp.id) }}">editar cadastro</a>{% else %}<a href="{{ url_for('pedir_cadastro', empresa_id=emp.id) }}">pedir alteração no cadastro</a>{% endif %}</span>
   {% if tf and tf.responsaveis %}<span>Responsáveis: {{ tf.responsaveis }}</span>{% endif %}
   {% if t.iniciado_em %}<span>Início: {{ t.iniciado_em|dt }}{{ ' por ' ~ tf.iniciado_por_nome if tf and tf.iniciado_por_nome }}</span>{% endif %}
   {% if t.finalizado_em %}<span>Fim: {{ t.finalizado_em|dt }}{{ ' por ' ~ tf.finalizado_por_nome if tf and tf.finalizado_por_nome }}</span>{% endif %}
@@ -58,6 +59,9 @@
       {% if pode('reabrir') %}
       <input name="motivo" placeholder="Motivo da reabertura (opcional)" class="obs">
       <button class="btn" name="acao" value="reabrir" onclick="return confirm('Reabrir esta empresa?')">Reabrir</button>
+      {% else %}
+      <a class="btn" href="#pedir-reabertura">Pedir reabertura a um supervisor</a>
+      <small>A empresa está finalizada: só dá para editar depois que um supervisor aprovar a reabertura.</small>
       {% endif %}
     {% else %}
       <button class="btn primario" name="acao" value="finalizar" onclick="return confirm('Finalizar esta empresa? Será registrado seu usuário, a data e o tempo total.')">✔ Finalizar empresa</button>
@@ -105,7 +109,7 @@
 {% endif %}
 
 {% if fechada and not pode('reabrir') %}
-<h2>Pedir reabertura</h2>
+<h2 id="pedir-reabertura">Pedir reabertura</h2>
 {% if pedido_aberto %}
   <p class="aviso info">Já existe um pedido de reabertura aguardando resposta (veja abaixo).</p>
 {% elif aprovadores %}
@@ -119,7 +123,7 @@
   <button class="btn primario">Enviar pedido</button>
 </form>
 {% else %}
-  <p class="aviso erro">Ninguém tem permissão para reabrir empresas. Fale com o administrador.</p>
+  <p class="aviso erro">Nenhum supervisor tem permissão para reabrir empresas. Fale com o administrador.</p>
 {% endif %}
 {% endif %}
 
@@ -137,7 +141,15 @@
 </table>
 {% endif %}
 
-<h2>E-mail ao cliente</h2>
+<h2 id="email">E-mail ao cliente</h2>
+{% if partes_t %}
+<form method="post" action="{{ url_for('partes', empresa_id=emp.id) }}" class="lote partes-email">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <strong>O que teve nesta competência:</strong>
+  {% for p in partes_t %}<label class="check"><input type="checkbox" name="partes" value="{{ p.id }}" {{ 'checked' if p.marcada }} onchange="this.form.submit()"> {{ p.titulo }}{% if p.auto_anexo %} <small title="entra sozinha se o anexo for encontrado">(auto)</small>{% endif %}</label>{% endfor %}
+  <small>O que estiver marcado entra no rascunho do e-mail, num único e-mail.</small>
+</form>
+{% endif %}
 <div class="lote email-tarefa">
   {% for m in emails_t %}
     <span><a href="{{ url_for('email_editar', eid=m.id) }}">{{ m.assunto or '(sem assunto)' }}</a>
@@ -173,14 +185,15 @@
     <button class="btn primario">Salvar anexos</button>
   </form>
   {% else %}
-  <p class="aviso-senha">Peça a quem cadastra empresas para marcar os anexos desta empresa.</p>
+  <p><a class="btn primario" href="{{ url_for('pedir_cadastro', empresa_id=emp.id) }}">Pedir para marcar os anexos</a></p>
+  <p><small>Você não tem permissão para alterar o cadastro: o pedido vai para um supervisor aprovar.</small></p>
   {% endif %}
 </aside>
 {% else %}
 <aside class="balao" id="balao-simples" data-url="{{ url_for('faturamento', empresa_id=emp.id) }}" data-csrf="{{ csrf() }}">
   <h3>Simples Nacional <small>{{ comp|comp }}</small></h3>
   <p class="balao-info">Anexo(s): <strong>{{ s.anexos|join(', ') }}</strong> · Exportação: <strong>{{ 'sim' if emp.exportacao else 'não' }}</strong>
-    {% if pode('empresas') %}<a href="{{ url_for('admin_empresa', eid=emp.id) }}">alterar</a>{% endif %}</p>
+    {% if pode('empresas') %}<a href="{{ url_for('admin_empresa', eid=emp.id) }}">alterar</a>{% else %}<a href="{{ url_for('pedir_cadastro', empresa_id=emp.id) }}">pedir alteração</a>{% endif %}</p>
   <div class="balao-campos">
     {% for c in s.calc %}
     <label>Faturamento Anexo {{ c.anexo }}{{ ' (interno)' if emp.exportacao }}

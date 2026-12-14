@@ -17,6 +17,14 @@
     <label class="check"><input type="checkbox" name="exportacao" {{ 'checked' if e.exportacao }}> Tem receita de exportação</label>
   </fieldset>
   <label class="check"><input type="checkbox" name="ativa" {{ 'checked' if e.ativa }}> Ativa</label>
+  <fieldset><legend>Anexos do e-mail desta empresa</legend>
+    <small>Caminhos, um por linha. Em branco = usa o padrão da configuração de e-mail. Valem <code>AAAA</code>, <code>MM</code>, <code>{aaaa_ant}</code>, <code>{mm_ant}</code>, <code>{aaaa_prox}</code>, <code>{mm_prox}</code>, <code>{pasta}</code> e <code>*</code>.</small>
+    <label>Anexos gerais<textarea name="anexos_email" rows="2" class="largo" placeholder="{{ anexos_gerais or 'padrão da configuração' }}">{{ e.anexos_email or '' }}</textarea></label>
+    {% for msg in mensagens %}
+    <label>{{ msg.titulo }}{% if msg.condicional %} <small class="tag">parte condicional</small>{% endif %}
+      <textarea name="msg_anexos_{{ msg.id }}" rows="1" class="largo" placeholder="{{ msg.anexos or 'sem anexos no padrão da mensagem' }}">{{ msg.anexos_empresa or '' }}</textarea></label>
+    {% endfor %}
+  </fieldset>
   <fieldset><legend>Responsáveis</legend>
     {% for u in usuarios %}<label class="check"><input type="checkbox" name="responsaveis" value="{{ u.id }}" {{ 'checked' if u.marcado }}> {{ u.nome }}</label>{% endfor %}
   </fieldset>

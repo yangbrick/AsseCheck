@@ -13,7 +13,7 @@
   <nav>
     <a href="{{ url_for('dashboard') }}" class="{{ 'ativo' if request.endpoint=='dashboard' }}">Início</a>
     <a href="{{ url_for('empresas') }}" class="{{ 'ativo' if request.endpoint in ('empresas','tarefa') }}">Empresas</a>
-    {% if pode('reabrir') %}
+    {% if pode('reabrir') or pode('empresas') %}
     <a href="{{ url_for('pedidos') }}" class="{{ 'ativo' if request.endpoint=='pedidos' }}">Pedidos{% if n_pedidos %} <span class="badge">{{ n_pedidos }}</span>{% endif %}</a>
     {% endif %}
     <a href="{{ url_for('emails') }}" class="{{ 'ativo' if request.endpoint in ('emails','email_editar') }}">E-mails{% if n_rascunhos %} <span class="badge">{{ n_rascunhos }}</span>{% endif %}</a>

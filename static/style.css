@@ -215,3 +215,7 @@ textarea.largo { width: 100%; font-family: Consolas, monospace; }
 .msg-pronta summary { cursor: pointer; font-weight: 600; color: var(--azul); }
 .email-tarefa { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .fechamento { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.partes-email { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.partes-email label.check { display: inline-flex; }
+details.vars ul { columns: 2; font-size: 13px; color: var(--cinza); }
+label.check.so-sup { opacity: .9; }

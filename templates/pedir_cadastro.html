@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Pedir alteração · {{ e.nome }}{% endblock %}
+{% block content %}
+<p class="migalha"><a href="{{ url_for('tarefa', empresa_id=e.id) }}">← {{ e.codigo ~ ' · ' if e.codigo }}{{ e.nome }}</a></p>
+<h1>Pedir alteração no cadastro <small>{{ e.nome }}</small></h1>
+<p><small>Você não tem permissão para alterar o cadastro. Ajuste os campos abaixo e envie para um supervisor com permissão: a alteração só vale depois que ele aprovar.</small></p>
+{% if aprovadores %}
+<form method="post" class="form-col estreito">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <label>Nome / razão social<input name="nome" value="{{ e.nome }}" required></label>
+  <label>CNPJ<input name="cnpj" value="{{ e.cnpj or '' }}"></label>
+  <label>Regime<input name="regime" value="{{ e.regime or '' }}" list="regimes"></label>
+  <fieldset><legend>Simples Nacional</legend>
+    {% for a, nome in ANEXOS.items() %}<label class="check"><input type="checkbox" name="anexos" value="{{ a }}" {{ 'checked' if a in anexos_e }}> {{ nome }}</label>{% endfor %}
+    <label class="check"><input type="checkbox" name="exportacao" {{ 'checked' if e.exportacao }}> Tem receita de exportação</label>
+  </fieldset>
+  <label>E-mail da empresa<input name="email" value="{{ e.email or '' }}"></label>
+  <label>Pasta da empresa<input name="pasta" value="{{ e.pasta or '' }}"></label>
+  <label>Pedir para<select name="destinatario_id" required>
+    <option value="">Escolha…</option>
+    {% for u in aprovadores %}<option value="{{ u.id }}">{{ u.nome }} ({{ PERFIS[u.perfil] }})</option>{% endfor %}
+  </select></label>
+  <label>Motivo<input name="motivo" placeholder="Por que precisa alterar? (opcional)"></label>
+  <button class="btn primario">Enviar pedido</button>
+</form>
+<datalist id="regimes"><option>Simples Nacional</option><option>Lucro Presumido</option><option>Lucro Real</option><option>MEI</option><option>Imune/Isenta</option></datalist>
+{% else %}
+<p class="aviso erro">Nenhum supervisor tem permissão para cadastrar empresas. Fale com o administrador.</p>
+{% endif %}
+{% if meus %}
+<h2>Pedidos desta empresa</h2>
+<table class="tabela compacta">
+  <thead><tr><th>Data</th><th>Para</th><th>Alterações</th><th>Situação</th><th>Resposta</th></tr></thead>
+  <tbody>
+  {% for p in meus %}{% set d = p.dados|fromjson %}
+    <tr><td class="data">{{ p.criado_em|dt }}</td><td>{{ p.destinatario }}</td>
+      <td><small>{% for k, v in d.items() %}{{ CAMPOS.get(k, k) }}: {{ valor_campo(k, v) }}{{ '; ' if not loop.last }}{% endfor %}</small></td>
+      <td>{{ STATUS_PEDIDO[p.status] }}</td><td class="det">{{ p.resposta or '' }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}
