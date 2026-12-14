@@ -4,6 +4,7 @@ build/
 dist/
 *.spec
 AsseCheck.exe
+versoes/
 assecheck.db
 assecheck.db-*
 _backup_tmp_*

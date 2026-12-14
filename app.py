@@ -20,7 +20,7 @@ from flask import (Flask, Response, abort, flash, g, redirect, render_template,
                    request, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 # --------------------------------------------------------------------------
@@ -1110,7 +1110,7 @@ def main():
     print("  Para encerrar o servidor, feche esta janela.\n")
     if cfg.get("abrir_navegador", True):
         threading.Timer(1.5, lambda: webbrowser.open(f"http://localhost:{porta}")).start()
-    serve(app, host="0.0.0.0", port=porta, threads=16, ident="AsseCheck")
+    serve(app, host=cfg.get("host", "0.0.0.0"), port=porta, threads=16, ident="AsseCheck")
 
 
 if __name__ == "__main__":
