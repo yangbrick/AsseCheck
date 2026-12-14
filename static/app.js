@@ -135,4 +135,55 @@
       if (e.key === 'Enter' && e.target.classList.contains('fat')) { e.preventDefault(); e.target.blur(); }
     });
   }
+
+  // Editor de texto formatado (e-mails, assinatura e mensagens prontas)
+  document.querySelectorAll('.editor').forEach(function (ed) {
+    var area = ed.querySelector('.ed-area'), campo = ed.querySelector('textarea'), faixa = null;
+    function guarda() {
+      var sel = window.getSelection();
+      if (sel.rangeCount && area.contains(sel.anchorNode)) faixa = sel.getRangeAt(0).cloneRange();
+    }
+    function volta() {
+      area.focus();
+      if (faixa) { var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(faixa); }
+    }
+    function cmd(c, v) {
+      volta();
+      document.execCommand('styleWithCSS', false, c === 'foreColor' || c === 'hiliteColor');
+      if (c === 'formatBlock' && v) v = '<' + v + '>';
+      document.execCommand(c, false, v === undefined ? null : v);
+      guarda();
+    }
+    function insere(html) { volta(); document.execCommand('insertHTML', false, html); guarda(); }
+    area.addEventListener('keyup', guarda); area.addEventListener('mouseup', guarda); area.addEventListener('input', guarda);
+    ed.querySelectorAll('.ed-barra button[data-cmd]').forEach(function (b) {
+      b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      b.addEventListener('click', function () {
+        var c = b.dataset.cmd, v;
+        if (c === 'createLink') { v = prompt('Endereço do link (https://...)', 'https://'); if (!v) return; }
+        if (c === 'insertImage') { v = prompt('Endereço da imagem (https://...)', 'https://'); if (!v) return; }
+        cmd(c, v);
+      });
+    });
+    ed.querySelectorAll('.ed-barra select[data-cmd], .ed-barra input[data-cmd]').forEach(function (s) {
+      s.addEventListener('change', function () {
+        if (!s.value) return;
+        cmd(s.dataset.cmd, s.value);
+        if (s.tagName === 'SELECT') s.value = '';
+      });
+    });
+    var msg = ed.querySelector('.ed-msg');
+    if (msg) msg.addEventListener('change', function () {
+      var t = document.getElementById('msg-' + msg.value);
+      if (t) insere(t.innerHTML);
+      msg.value = '';
+    });
+    var ass = ed.querySelector('.ed-assinatura');
+    if (ass) {
+      ass.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      ass.addEventListener('click', function () { insere(ed.querySelector('.tpl-assinatura').innerHTML); });
+    }
+    var form = ed.closest('form');
+    if (form) form.addEventListener('submit', function () { campo.value = area.innerHTML; });
+  });
 })();

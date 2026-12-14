@@ -137,6 +137,20 @@
 </table>
 {% endif %}
 
+<h2>E-mail ao cliente</h2>
+<div class="lote email-tarefa">
+  {% for m in emails_t %}
+    <span><a href="{{ url_for('email_editar', eid=m.id) }}">{{ m.assunto or '(sem assunto)' }}</a>
+    {% if m.status == 'enviado' %}<span class="st concluida">Enviado</span> <small>{{ m.enviado_em|dt }} · {{ m.enviado_por_nome }}</small>
+    {% elif m.status == 'erro' %}<span class="st pendente">Erro no envio</span>{% else %}<span class="st andamento">Rascunho</span>{% endif %}</span>
+  {% else %}<span class="vazio">Nenhum e-mail.{% if t.status != 'concluida' %} O rascunho é criado quando a empresa for finalizada.{% endif %}</span>
+  {% endfor %}
+  <form method="post" action="{{ url_for('gerar_email', empresa_id=emp.id) }}" style="display:inline">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}"><button class="btn">Novo rascunho de e-mail</button>
+  </form>
+  {% if not emp.email %}<small>Empresa sem e-mail no cadastro (opcional).</small>{% endif %}
+</div>
+
 <h2>Histórico desta competência</h2>
 <table class="tabela compacta">
   <tbody>

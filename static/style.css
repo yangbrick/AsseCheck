@@ -181,3 +181,37 @@ main:has(.layout-balao) { max-width: 1720px; }
 .hist12 summary { cursor: pointer; color: var(--azul2); }
 .balao-rodape { color: var(--cinza); margin: 10px 0 0; }
 @media (max-width: 1100px) { .layout-balao { grid-template-columns: 1fr; } .balao { position: static; max-height: none; } }
+
+/* v1.6: e-mail, editor, relatório e fechamento */
+.aviso.fechada { background: #eef0f3; border-color: #c9ced6; color: #46505c; }
+.editor { border: 1px solid var(--borda); border-radius: 8px; background: #fff; margin: 6px 0 12px; }
+.ed-barra { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 6px; border-bottom: 1px solid var(--borda); background: #f6f8fb; border-radius: 8px 8px 0 0; position: sticky; top: 0; z-index: 5; }
+.ed-barra select { padding: 3px 4px; font-size: 12px; }
+.ed-grupo { display: inline-flex; gap: 2px; padding: 0 4px; border-left: 1px solid var(--borda); }
+.ed-barra button { border: 1px solid transparent; background: none; padding: 3px 7px; border-radius: 4px; cursor: pointer; font-size: 13px; min-width: 26px; }
+.ed-barra button:hover { background: #e3e9f1; border-color: var(--borda); }
+.ed-cor { position: relative; display: inline-flex; align-items: center; padding: 2px 6px; font-weight: 700; cursor: pointer; border-radius: 4px; }
+.ed-cor:hover { background: #e3e9f1; }
+.ed-cor input { width: 22px; height: 20px; padding: 0; border: none; background: none; margin-left: 2px; cursor: pointer; }
+.ed-marca { color: #e0b800; }
+.ed-area { padding: 12px 14px; outline: none; font-family: Arial, sans-serif; font-size: 14px; line-height: 1.45; overflow-y: auto; max-height: 60vh; }
+.ed-area:focus { box-shadow: inset 0 0 0 2px #cfe0f3; }
+.ed-area img { max-width: 100%; }
+.ed-msg, .ed-assinatura { margin-left: auto; }
+.ed-assinatura { border: 1px solid var(--borda) !important; background: #fff !important; }
+.form-email label.bloco, .email-cab label { display: block; margin: 8px 0; color: var(--cinza); font-size: 13px; }
+.form-email label.bloco input, .email-cab input { display: block; width: 100%; padding: 7px 9px; margin-top: 3px; font-size: 14px; }
+.rot-ed { margin: 14px 0 0; color: var(--cinza); font-size: 13px; }
+textarea.largo { width: 100%; font-family: Consolas, monospace; }
+.anexos-email { border: 1px solid var(--borda); border-radius: 8px; padding: 8px 14px; background: #fff; }
+.anexos-email label.check { display: flex; gap: 6px; align-items: baseline; margin: 4px 0; flex-wrap: wrap; }
+.anexos-email label.check small { color: var(--cinza); word-break: break-all; }
+.anexos-email .faltando a { color: var(--vermelho); text-decoration: line-through; }
+.btn-enviar { background: var(--verde); color: #fff; border-color: #256628; }
+.email-lido { background: #fff; border: 1px solid var(--borda); border-radius: 8px; padding: 14px 18px; }
+.email-corpo { border-top: 1px solid var(--borda); padding-top: 10px; margin-top: 10px; }
+.erro-txt { color: var(--vermelho); }
+.msg-pronta { background: #fff; border: 1px solid var(--borda); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.msg-pronta summary { cursor: pointer; font-weight: 600; color: var(--azul); }
+.email-tarefa { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.fechamento { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }

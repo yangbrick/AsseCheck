@@ -1,0 +1,62 @@
+{% macro editor(nome, conteudo, altura=240, mensagens=None, assinatura=None) %}
+<div class="editor" data-nome="{{ nome }}">
+  <div class="ed-barra">
+    <select data-cmd="fontName" title="Fonte">
+      <option value="">Fonte</option><option>Arial</option><option>Calibri</option><option>Georgia</option>
+      <option>Tahoma</option><option>Times New Roman</option><option>Trebuchet MS</option><option>Verdana</option>
+    </select>
+    <select data-cmd="fontSize" title="Tamanho">
+      <option value="">Tamanho</option><option value="1">Muito pequeno</option><option value="2">Pequeno</option>
+      <option value="3">Normal</option><option value="4">Médio</option><option value="5">Grande</option>
+      <option value="6">Muito grande</option><option value="7">Enorme</option>
+    </select>
+    <select data-cmd="formatBlock" title="Parágrafo">
+      <option value="">Estilo</option><option value="p">Parágrafo</option><option value="h2">Título</option>
+      <option value="h3">Subtítulo</option><option value="blockquote">Citação</option>
+    </select>
+    <span class="ed-grupo">
+      <button type="button" data-cmd="bold" title="Negrito"><b>N</b></button>
+      <button type="button" data-cmd="italic" title="Itálico"><i>I</i></button>
+      <button type="button" data-cmd="underline" title="Sublinhado"><u>S</u></button>
+      <button type="button" data-cmd="strikeThrough" title="Tachado"><s>T</s></button>
+    </span>
+    <span class="ed-grupo">
+      <label title="Cor do texto" class="ed-cor">A<input type="color" data-cmd="foreColor" value="#1f4e79"></label>
+      <label title="Cor de fundo (marca-texto)" class="ed-cor ed-marca">▇<input type="color" data-cmd="hiliteColor" value="#fff59d"></label>
+    </span>
+    <span class="ed-grupo">
+      <button type="button" data-cmd="insertUnorderedList" title="Lista">• Lista</button>
+      <button type="button" data-cmd="insertOrderedList" title="Lista numerada">1. Lista</button>
+      <button type="button" data-cmd="outdent" title="Diminuir recuo">⇤</button>
+      <button type="button" data-cmd="indent" title="Aumentar recuo">⇥</button>
+    </span>
+    <span class="ed-grupo">
+      <button type="button" data-cmd="justifyLeft" title="Alinhar à esquerda">⯇</button>
+      <button type="button" data-cmd="justifyCenter" title="Centralizar">≡</button>
+      <button type="button" data-cmd="justifyRight" title="Alinhar à direita">⯈</button>
+      <button type="button" data-cmd="justifyFull" title="Justificar">☰</button>
+    </span>
+    <span class="ed-grupo">
+      <button type="button" data-cmd="createLink" title="Inserir link">🔗</button>
+      <button type="button" data-cmd="insertImage" title="Inserir imagem por endereço (ex.: logo)">🖼</button>
+      <button type="button" data-cmd="insertHorizontalRule" title="Linha">―</button>
+      <button type="button" data-cmd="removeFormat" title="Limpar formatação">⌫ formato</button>
+      <button type="button" data-cmd="undo" title="Desfazer">↶</button>
+      <button type="button" data-cmd="redo" title="Refazer">↷</button>
+    </span>
+    {% if mensagens %}
+    <select class="ed-msg" title="Insere o texto no ponto onde está o cursor">
+      <option value="">+ Mensagem pronta…</option>
+      {% for msg in mensagens %}<option value="{{ msg.id }}">{{ msg.titulo }}</option>{% endfor %}
+    </select>
+    {% for msg in mensagens %}<template id="msg-{{ msg.id }}">{{ msg.corpo|safe }}</template>{% endfor %}
+    {% endif %}
+    {% if assinatura %}
+    <button type="button" class="ed-assinatura">+ Assinatura</button>
+    <template class="tpl-assinatura">{{ assinatura|safe }}</template>
+    {% endif %}
+  </div>
+  <div class="ed-area" contenteditable="true" style="min-height: {{ altura }}px">{{ conteudo|safe }}</div>
+  <textarea name="{{ nome }}" hidden></textarea>
+</div>
+{% endmacro %}

@@ -9,6 +9,8 @@
   <label>Nome / razão social<input name="nome" value="{{ e.nome }}" required></label>
   <label>CNPJ<input name="cnpj" value="{{ e.cnpj or '' }}"></label>
   <label>Regime<input name="regime" value="{{ e.regime or '' }}" list="regimes"></label>
+  <label>E-mail da empresa <small>(opcional; vários separados por ;)</small><input name="email" value="{{ e.email or '' }}" placeholder="contato@empresa.com.br"></label>
+  <label>Pasta da empresa <small>(opcional; usada como {pasta} no caminho dos anexos)</small><input name="pasta" value="{{ e.pasta or '' }}" placeholder="C:\Clientes\Empresa X"></label>
   <fieldset><legend>Simples Nacional</legend>
     <small>Marque o(s) anexo(s) em que a empresa fatura. Com anexo marcado, a tela da empresa mostra o balão de faturamento, RBT12 e alíquota.</small>
     {% for a, nome in ANEXOS.items() %}<label class="check"><input type="checkbox" name="anexos" value="{{ a }}" {{ 'checked' if a in anexos_e }}> {{ nome }}</label>{% endfor %}

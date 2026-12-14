@@ -16,16 +16,21 @@
     {% if pode('reabrir') %}
     <a href="{{ url_for('pedidos') }}" class="{{ 'ativo' if request.endpoint=='pedidos' }}">Pedidos{% if n_pedidos %} <span class="badge">{{ n_pedidos }}</span>{% endif %}</a>
     {% endif %}
+    <a href="{{ url_for('emails') }}" class="{{ 'ativo' if request.endpoint in ('emails','email_editar') }}">E-mails{% if n_rascunhos %} <span class="badge">{{ n_rascunhos }}</span>{% endif %}</a>
+    {% if pode('relatorios') %}
+    <a href="{{ url_for('relatorio') }}" class="{{ 'ativo' if request.endpoint=='relatorio' }}">Relatório</a>
+    {% endif %}
     {% if pode('ver_logs') %}
     <a href="{{ url_for('logs') }}" class="{{ 'ativo' if request.endpoint=='logs' }}">Logs</a>
     {% endif %}
-    {% if pode('empresas') or pode('usuarios') or pode('checklist_modelo') or pode('backup') %}
+    {% if pode('empresas') or pode('usuarios') or pode('checklist_modelo') or pode('backup') or pode('config_email') %}
     <span class="menu">
       <a href="#" class="{{ 'ativo' if request.endpoint and request.endpoint.startswith('admin') }}">Cadastros ▾</a>
       <span class="sub">
         {% if pode('empresas') %}<a href="{{ url_for('admin_empresas') }}">Empresas</a>{% endif %}
         {% if pode('usuarios') %}<a href="{{ url_for('admin_usuarios') }}">Usuários e permissões</a>{% endif %}
         {% if pode('checklist_modelo') %}<a href="{{ url_for('admin_checklist') }}">Modelo do checklist</a>{% endif %}
+        {% if pode('config_email') %}<a href="{{ url_for('admin_email') }}">E-mail e mensagens prontas</a>{% endif %}
         {% if pode('backup') %}<a href="{{ url_for('admin_backup') }}">Baixar backup</a>{% endif %}
       </span>
     </span>
@@ -49,6 +54,9 @@
 </header>
 {% endif %}
 <main>
+  {% if user and comp and comp_fechada(comp) %}{% set cf = comp_fechada(comp) %}
+  <div class="aviso fechada">Competência {{ comp|comp }} fechada em {{ cf.fechado_em|dt }} por {{ cf.por }}: apenas consulta.</div>
+  {% endif %}
   {% with msgs = get_flashed_messages(with_categories=true) %}
     {% for cat, m in msgs %}<div class="aviso {{ cat }}">{{ m }}</div>{% endfor %}
   {% endwith %}

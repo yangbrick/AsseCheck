@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Relatório {{ comp|comp }}{% endblock %}
+{% block content %}
+<h1>Relatório mensal <small>competência {{ comp|comp }}</small></h1>
+<div class="cards">
+  <div class="card"><div class="num">{{ r.total }}</div><div class="rot">empresas</div></div>
+  <div class="card"><div class="num">{{ r.concluidas }}</div><div class="rot">finalizadas</div><div class="pct">{{ r.pct_concluidas|string|replace('.', ',') }}%</div></div>
+  <div class="card"><div class="num">{{ r.pendentes }}</div><div class="rot">pendentes</div></div>
+  <div class="card"><div class="num">{{ r.tempo_medio or '—' }}</div><div class="rot">tempo médio por empresa</div></div>
+</div>
+
+<div class="lote fechamento">
+  {% if fechada %}
+    <strong>Competência fechada</strong> em {{ fechada.fechado_em|dt }} por {{ fechada.por }}. Nada pode ser alterado nela.
+    {% if user.perfil == 'admin' %}
+    <form method="post" action="{{ url_for('fechar_competencia') }}" style="display:inline">
+      <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="competencia" value="{{ comp }}">
+      <input type="hidden" name="voltar" value="{{ request.full_path }}">
+      <button class="btn" name="acao" value="reabrir" onclick="return confirm('Reabrir a competência {{ comp|comp }}?')">Reabrir competência</button>
+    </form>
+    {% endif %}
+  {% elif pode('fechar_competencia') %}
+    <form method="post" action="{{ url_for('fechar_competencia') }}" style="display:inline">
+      <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="competencia" value="{{ comp }}">
+      <input type="hidden" name="voltar" value="{{ request.full_path }}">
+      <button class="btn {{ 'primario' if r.pendentes == 0 }}" name="acao" value="fechar" {{ 'disabled' if r.pendentes }}
+        onclick="return confirm('Fechar a competência {{ comp|comp }}? Depois disso nada pode ser alterado nela, só o Administrador reabre.')">Fechar competência</button>
+    </form>
+    <small>{% if r.pendentes %}Só é possível fechar com todas as empresas finalizadas (faltam {{ r.pendentes }}).{% else %}Todas as empresas estão finalizadas.{% endif %}</small>
+  {% endif %}
+  <a class="btn" href="{{ url_for('relatorio', csv=1) }}">Exportar CSV</a>
+</div>
+
+<h2>Por usuário <small>quem finalizou</small></h2>
+<table class="tabela">
+  <thead><tr><th>Usuário</th><th class="n">Finalizadas</th><th>Tempo médio</th><th>Menor</th><th>Maior</th><th>Tempo total</th></tr></thead>
+  <tbody>
+  {% for u in por_usuario %}
+    <tr><td>{{ u.nome }}</td><td class="n">{{ u.qtd }}</td><td>{{ u.medio }}</td><td>{{ u.menor }}</td><td>{{ u.maior }}</td><td>{{ u.total }}</td></tr>
+  {% else %}<tr><td colspan="6" class="vazio">Nenhuma empresa finalizada nesta competência.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Por empresa</h2>
+<table class="tabela compacta">
+  <thead><tr><th>Cód.</th><th>Empresa</th><th>Situação</th><th>Início</th><th>Iniciado por</th><th>Fim</th><th>Finalizado por</th><th>Tempo</th></tr></thead>
+  <tbody>
+  {% for t in tarefas %}
+    <tr class="clicavel" data-href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}">
+      <td>{{ t.codigo or '' }}</td><td>{{ t.nome }}</td><td><span class="st {{ t.status }}">{{ STATUS_TAREFA[t.status] }}</span></td>
+      <td class="data">{{ t.iniciado_em|dt }}</td><td>{{ t.iniciado_por_nome or '' }}</td>
+      <td class="data">{{ t.finalizado_em|dt }}</td><td>{{ t.finalizado_por_nome or '' }}</td><td>{{ t|dur }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -1,6 +1,29 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.6 - 14/12/2026
+-----------------------
+- E-mail ao cliente: quando uma empresa é finalizada, o AsseCheck cria um rascunho
+  de e-mail a partir do modelo. O rascunho fica salvo e pode ser enviado depois,
+  pelo próprio programa; depois do envio aparece como "Enviado", com data e quem
+  enviou. Menu "E-mails" mostra rascunhos e enviados.
+- Editor com formatação: fonte, tamanho, negrito, itálico, sublinhado, cores,
+  marca-texto, listas, alinhamento, recuo, links, imagem por endereço e linha.
+- Mensagens prontas: textos configuráveis que entram no meio do e-mail, onde está
+  o cursor. Assinatura configurável no fim de todo rascunho.
+- Anexos automáticos: modelos de caminho como
+  {pasta}\simplesnacional\AAAA\MM-AAAA\DAS MM-AAAA.pdf. Os arquivos encontrados já
+  entram no rascunho. Também dá para adicionar ou tirar anexos à mão.
+- Cadastro da empresa: e-mail (opcional) e pasta da empresa.
+- Cadastros > E-mail e mensagens prontas: servidor SMTP, remetente, assunto,
+  texto, assinatura, caminhos dos anexos e botão de e-mail de teste.
+- Relatório mensal: tempo médio, menor, maior e total por usuário, e por empresa
+  quem iniciou, quem finalizou e quanto tempo levou. Exporta CSV.
+- Fechar competência: com todas as empresas finalizadas, o supervisor fecha o mês
+  e nada mais pode ser alterado nele. Só o Administrador reabre.
+- Permissões novas: relatório, fechar competência e configurar e-mail (os
+  supervisores já existentes recebem as três).
+
 Versão 1.5 - 14/12/2026
 -----------------------
 - Simples Nacional: no cadastro da empresa dá para marcar o(s) anexo(s) (I a V) e

@@ -62,6 +62,7 @@
       <label>Nome / razão social<input name="nome" required></label>
       <label>CNPJ<input name="cnpj"></label>
       <label>Regime<input name="regime" list="regimes"></label>
+      <label>E-mail (opcional)<input name="email" placeholder="contato@empresa.com.br"></label>
       <fieldset><legend>Anexos do Simples</legend>
         {% for a, nome in ANEXOS.items() %}<label class="check"><input type="checkbox" name="anexos" value="{{ a }}"> {{ nome }}</label>{% endfor %}
         <label class="check"><input type="checkbox" name="exportacao"> Tem receita de exportação</label>
@@ -77,7 +78,7 @@
     <form method="post" class="form-col">
       <input type="hidden" name="_csrf" value="{{ csrf() }}">
       <input type="hidden" name="acao" value="importar">
-      <p><small>Cole linhas do Excel ou CSV no formato:<br><code>código;nome;cnpj;regime;login1,login2;anexos;exportação</code><br>
+      <p><small>Cole linhas do Excel ou CSV no formato:<br><code>código;nome;cnpj;regime;login1,login2;anexos;exportação;e-mail</code><br>
       Só o nome é obrigatório. Se o código já existir, a empresa é atualizada. Os logins (opcionais) viram responsáveis.
       Anexos como <code>I/III</code>; exportação <code>S</code> ou <code>N</code>.</small></p>
       <textarea name="texto" rows="9" placeholder="101;Padaria Exemplo Ltda;12.345.678/0001-90;Simples Nacional;maria;I/III;N"></textarea>

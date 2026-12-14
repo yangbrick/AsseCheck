@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "_editor.html" import editor %}
+{% block title %}Configuração de e-mail{% endblock %}
+{% block content %}
+<h1>E-mail</h1>
+<form method="post" class="form-email" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <h2>Servidor de envio (SMTP)</h2>
+  <div class="form-linha">
+    <label>Servidor<input name="smtp_host" value="{{ cfg.smtp_host }}" placeholder="smtp.gmail.com"></label>
+    <label>Porta<input name="smtp_porta" value="{{ cfg.smtp_porta }}" size="5"></label>
+    <label>Segurança<select name="smtp_seguranca">
+      <option value="starttls" {{ 'selected' if cfg.smtp_seguranca=='starttls' }}>STARTTLS (porta 587)</option>
+      <option value="ssl" {{ 'selected' if cfg.smtp_seguranca=='ssl' }}>SSL (porta 465)</option>
+      <option value="nenhuma" {{ 'selected' if cfg.smtp_seguranca=='nenhuma' }}>Nenhuma</option>
+    </select></label>
+    <label>Usuário<input name="smtp_usuario" value="{{ cfg.smtp_usuario }}" autocomplete="off"></label>
+    <label>Senha<input name="smtp_senha" type="password" placeholder="{{ 'guardada (vazio = manter)' if cfg.smtp_senha else '' }}" autocomplete="new-password"></label>
+  </div>
+  <div class="form-linha">
+    <label>E-mail do remetente<input name="email_remetente" value="{{ cfg.email_remetente }}" placeholder="fiscal@assebel.com.br"></label>
+    <label>Nome do remetente<input name="email_nome" value="{{ cfg.email_nome }}" placeholder="Assebel Contabilidade"></label>
+  </div>
+  <p><small>No Gmail e no Outlook/Microsoft 365 normalmente é preciso criar uma "senha de app" para usar aqui. A senha fica guardada no banco do AsseCheck, neste computador.</small></p>
+
+  <h2>Rascunho automático</h2>
+  <label class="check"><input type="checkbox" name="email_auto" value="1" {{ 'checked' if cfg.email_auto == '1' }}> Gerar rascunho de e-mail quando a empresa for finalizada</label>
+  <label class="bloco">Assunto<input name="email_assunto" value="{{ cfg.email_assunto }}"></label>
+  <p class="rot-ed">Texto do e-mail</p>
+  {{ editor('email_corpo', cfg.email_corpo, 200) }}
+  <p><small>Variáveis que você pode usar no assunto e no texto: <code>{empresa}</code> <code>{codigo}</code> <code>{cnpj}</code> <code>{competencia}</code> (11/2026) <code>{mes}</code> (novembro) <code>{ano}</code> <code>{usuario}</code> <code>{das}</code> (DAS estimado do Simples).</small></p>
+  <p class="rot-ed">Assinatura <small>(entra no fim de todo rascunho; dá para colar um logo como imagem por endereço)</small></p>
+  {{ editor('email_assinatura', cfg.email_assinatura, 120) }}
+
+  <h2>Anexos automáticos</h2>
+  <p><small>Um caminho por linha. Quando o rascunho é criado, o AsseCheck procura esses arquivos e anexa os que encontrar.
+  <code>AAAA</code> = ano, <code>MM</code> = mês, <code>AA</code> = ano com 2 dígitos; também valem <code>{codigo}</code>, <code>{empresa}</code>, <code>{cnpj}</code> e <code>{pasta}</code> (pasta do cadastro da empresa). Use <code>*</code> para qualquer texto.<br>
+  Exemplo: <code>{pasta}\simplesnacional\AAAA\MM-AAAA\DAS MM-AAAA.pdf</code></small></p>
+  <textarea name="email_anexos" rows="4" class="largo" placeholder="{pasta}\simplesnacional\AAAA\MM-AAAA\DAS MM-AAAA.pdf">{{ cfg.email_anexos }}</textarea>
+  {% if exemplo %}
+  <div class="aviso info"><strong>Teste com {{ exemplo.empresa }} em {{ comp|comp }}:</strong>
+    {% for p in exemplo.procurados %}<br><code>{{ p }}</code>{% endfor %}
+    <br>{{ exemplo.achados|length }} arquivo(s) encontrado(s){% for a in exemplo.achados %}: {{ a.nome }}{% endfor %}.</div>
+  {% endif %}
+  <div class="acoes">
+    <button class="btn primario" name="acao" value="salvar">Salvar</button>
+    <button class="btn" name="acao" value="testar" title="Envia um e-mail de teste para o remetente">Enviar e-mail de teste</button>
+  </div>
+</form>
+
+<h2>Mensagens prontas</h2>
+<p><small>Textos que podem ser inseridos no meio do e-mail, no ponto do cursor (menu "+ Mensagem pronta" do editor).</small></p>
+{% for msg in mensagens %}
+<details class="msg-pronta">
+  <summary>{{ msg.titulo }}</summary>
+  <form method="post" class="form-email">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="msg_id" value="{{ msg.id }}">
+    <label class="bloco">Título<input name="titulo" value="{{ msg.titulo }}" required></label>
+    {{ editor('corpo_msg', msg.corpo or '', 120) }}
+    <div class="acoes"><button class="btn primario" name="acao" value="msg_salvar">Salvar</button>
+      <button class="btn btn-perigo" name="acao" value="msg_excluir" formnovalidate onclick="return confirm('Excluir esta mensagem pronta?')">Excluir</button></div>
+  </form>
+</details>
+{% endfor %}
+<details class="msg-pronta" {{ 'open' if not mensagens }}>
+  <summary>+ Nova mensagem pronta</summary>
+  <form method="post" class="form-email">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}">
+    <label class="bloco">Título<input name="titulo" required placeholder="Ex.: Guia com vencimento próximo"></label>
+    {{ editor('corpo_msg', '', 120) }}
+    <div class="acoes"><button class="btn primario" name="acao" value="msg_nova">Criar</button></div>
+  </form>
+</details>
+{% endblock %}

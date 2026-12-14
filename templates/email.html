@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_editor.html" import editor %}
+{% block title %}E-mail · {{ m.empresa }}{% endblock %}
+{% block content %}
+<p class="migalha"><a href="{{ url_for('emails') }}">← E-mails</a> · <a href="{{ url_for('tarefa', empresa_id=m.empresa_id) }}">{{ m.codigo ~ ' · ' if m.codigo }}{{ m.empresa }}</a></p>
+<h1>E-mail · {{ m.empresa }} <small>competência {{ m.competencia|comp }}</small></h1>
+<div class="info-tarefa">
+  {% if m.status == 'enviado' %}<span class="st concluida">Enviado</span><span>Em {{ m.enviado_em|dt }} por {{ m.enviado_por_nome }}</span>
+  {% elif m.status == 'erro' %}<span class="st pendente">Erro no envio</span><span class="erro-txt">{{ m.erro }}</span>
+  {% else %}<span class="st andamento">Rascunho</span>{% endif %}
+  <span>Criado em {{ m.criado_em|dt }}{{ ' por ' ~ m.criado_por_nome if m.criado_por_nome }}</span>
+</div>
+
+{% if m.status == 'enviado' %}
+<div class="email-lido">
+  <p><strong>Para:</strong> {{ m.para }}{% if m.cc %} · <strong>Cc:</strong> {{ m.cc }}{% endif %}</p>
+  <p><strong>Assunto:</strong> {{ m.assunto }}</p>
+  <div class="email-corpo">{{ m.corpo|safe }}</div>
+  {% if anexos %}<p><strong>Anexos:</strong> {% for a in anexos %}<a href="{{ url_for('email_anexo', eid=m.id, i=loop.index0) }}" target="_blank">{{ a.nome }}</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+</div>
+<form method="post" class="acoes">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <button class="btn" name="acao" value="copiar">Nova cópia para reenviar</button>
+</form>
+{% else %}
+<form method="post" enctype="multipart/form-data" class="form-email" id="form-email">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <div class="email-cab">
+    <label>Para<input name="para" value="{{ m.para or '' }}" placeholder="e-mail da empresa (vários separados por ;)"></label>
+    <label>Cc<input name="cc" value="{{ m.cc or '' }}" placeholder="opcional"></label>
+    <label>Assunto<input name="assunto" value="{{ m.assunto or '' }}"></label>
+  </div>
+  {{ editor('corpo', m.corpo or '', 320, mensagens, assinatura) }}
+  <fieldset class="anexos-email"><legend>Anexos</legend>
+    {% for a in anexos %}
+      <label class="check {{ '' if a.existe else 'faltando' }}"><input type="checkbox" name="manter_anexo" value="{{ loop.index0 }}" checked>
+        <a href="{{ url_for('email_anexo', eid=m.id, i=loop.index0) }}" target="_blank">{{ a.nome }}</a>
+        <small>{% if a.existe %}{{ (a.tamanho / 1024)|round(0)|int }} KB · {{ a.caminho }}{% else %}não encontrado: {{ a.caminho }}{% endif %}</small></label>
+    {% else %}<p class="vazio">Nenhum anexo. Desmarcar um anexo tira ele do e-mail ao salvar.</p>
+    {% endfor %}
+    <label>Adicionar arquivos<input type="file" name="novos_anexos" multiple></label>
+  </fieldset>
+  <div class="acoes">
+    <button class="btn primario" name="acao" value="salvar">Salvar rascunho</button>
+    <button class="btn" name="acao" value="procurar" title="Procura de novo os arquivos pelos modelos de caminho">Procurar anexos</button>
+    <button class="btn btn-enviar" name="acao" value="enviar" onclick="return confirm('Enviar este e-mail agora?')">Enviar agora</button>
+    <button class="btn btn-perigo" name="acao" value="excluir" formnovalidate onclick="return confirm('Excluir este rascunho?')">Excluir rascunho</button>
+    <small>O rascunho fica salvo: você pode enviar depois. Depois do envio ele aparece como "Enviado".</small>
+  </div>
+</form>
+{% endif %}
+{% endblock %}
