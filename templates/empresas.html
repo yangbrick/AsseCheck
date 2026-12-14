@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Empresas{% endblock %}
 {% block content %}
-<h1>{% if user.perfil=='supervisor' and not filtro_usuario %}Empresas{% else %}Minhas empresas{% endif %} <small>competência {{ comp|comp }}</small></h1>
+<h1>{% if pode('ver_todas') and not filtro_usuario %}Empresas{% else %}Minhas empresas{% endif %} <small>competência {{ comp|comp }}</small></h1>
 
 <form method="get" class="filtros">
   <input name="q" value="{{ busca }}" placeholder="Buscar nome, código ou CNPJ">
@@ -10,7 +10,7 @@
     <option value="pendentes" {{ 'selected' if status=='pendentes' }}>Pendentes (não concluídas)</option>
     {% for k, v in STATUS_TAREFA.items() %}<option value="{{ k }}" {{ 'selected' if status==k }}>{{ v }}</option>{% endfor %}
   </select>
-  {% if user.perfil=='supervisor' %}
+  {% if pode('ver_todas') %}
   <select name="usuario">
     <option value="">Todos os responsáveis</option>
     {% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if filtro_usuario==u.id }}>{{ u.nome }}</option>{% endfor %}
@@ -24,15 +24,15 @@
 <form method="post" action="{{ url_for('lote') }}" id="form-lote">
   <input type="hidden" name="_csrf" value="{{ csrf() }}">
   <input type="hidden" name="voltar" value="{{ request.full_path }}">
-  <div class="lote">
+  <div class="lote" {% if not pode('lote') %}hidden{% endif %}>
     <strong>Em lote (<span id="n-sel">0</span> selecionada(s)):</strong>
     <select name="acao_lote" id="acao-lote">
       <option value="">Escolha a ação…</option>
       <option value="marcar">Marcar item do checklist</option>
       <option value="iniciar">Iniciar</option>
       <option value="finalizar">Finalizar</option>
-      <option value="reabrir">Reabrir</option>
-      {% if user.perfil=='supervisor' %}
+      {% if pode('reabrir') %}<option value="reabrir">Reabrir</option>{% endif %}
+      {% if pode('usuarios') %}
       <option value="atribuir">Atribuir responsável</option>
       <option value="desatribuir">Remover responsável</option>
       {% endif %}
@@ -47,7 +47,7 @@
         <option value="ok">Feito</option><option value="na">Não se aplica</option><option value="pendente">Pendente</option>
       </select>
     </span>
-    {% if user.perfil=='supervisor' %}
+    {% if pode('usuarios') %}
     <span class="opc opc-atribuir opc-desatribuir">
       <select name="usuario_id">
         <option value="">Usuário…</option>
@@ -62,7 +62,7 @@
     <thead><tr>
       <th class="chk"><input type="checkbox" class="sel-todos" title="Selecionar todas"></th>
       <th>Cód.</th><th>Empresa</th><th>Regime</th>
-      {% if user.perfil=='supervisor' %}<th>Responsáveis</th>{% endif %}
+      {% if pode('ver_todas') %}<th>Responsáveis</th>{% endif %}
       <th>Status</th><th>Checklist</th><th>Início</th><th>Fim</th><th>Tempo</th>
     </tr></thead>
     <tbody>
@@ -72,7 +72,7 @@
         <td>{{ t.codigo or '' }}</td>
         <td><a href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}">{{ t.nome }}</a>{% if t.cnpj %}<br><small>{{ t.cnpj }}</small>{% endif %}</td>
         <td>{{ t.regime or '' }}</td>
-        {% if user.perfil=='supervisor' %}<td><small>{{ t.responsaveis or '— sem responsável —' }}</small></td>{% endif %}
+        {% if pode('ver_todas') %}<td><small>{{ t.responsaveis or '— sem responsável —' }}</small></td>{% endif %}
         <td><span class="st {{ t.status }}">{{ STATUS_TAREFA[t.status] }}</span></td>
         <td><div class="barra mini"><span style="width: {{ (t.feitos * 100 / t.n_itens) if t.n_itens else 0 }}%"></span></div>{{ t.feitos }}/{{ t.n_itens }}</td>
         <td><small>{{ t.iniciado_em|dt }}{% if t.iniciado_por_nome %}<br>{{ t.iniciado_por_nome }}{% endif %}</small></td>

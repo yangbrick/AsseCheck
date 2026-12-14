@@ -13,15 +13,20 @@
   <nav>
     <a href="{{ url_for('dashboard') }}" class="{{ 'ativo' if request.endpoint=='dashboard' }}">Início</a>
     <a href="{{ url_for('empresas') }}" class="{{ 'ativo' if request.endpoint in ('empresas','tarefa') }}">Empresas</a>
-    {% if user.perfil == 'supervisor' %}
+    {% if pode('reabrir') %}
+    <a href="{{ url_for('pedidos') }}" class="{{ 'ativo' if request.endpoint=='pedidos' }}">Pedidos{% if n_pedidos %} <span class="badge">{{ n_pedidos }}</span>{% endif %}</a>
+    {% endif %}
+    {% if pode('ver_logs') %}
     <a href="{{ url_for('logs') }}" class="{{ 'ativo' if request.endpoint=='logs' }}">Logs</a>
+    {% endif %}
+    {% if pode('empresas') or pode('usuarios') or pode('checklist_modelo') or pode('backup') %}
     <span class="menu">
       <a href="#" class="{{ 'ativo' if request.endpoint and request.endpoint.startswith('admin') }}">Cadastros ▾</a>
       <span class="sub">
-        <a href="{{ url_for('admin_empresas') }}">Empresas</a>
-        <a href="{{ url_for('admin_usuarios') }}">Usuários</a>
-        <a href="{{ url_for('admin_checklist') }}">Checklist</a>
-        <a href="{{ url_for('admin_backup') }}">Baixar backup</a>
+        {% if pode('empresas') %}<a href="{{ url_for('admin_empresas') }}">Empresas</a>{% endif %}
+        {% if pode('usuarios') %}<a href="{{ url_for('admin_usuarios') }}">Usuários e permissões</a>{% endif %}
+        {% if pode('checklist_modelo') %}<a href="{{ url_for('admin_checklist') }}">Modelo do checklist</a>{% endif %}
+        {% if pode('backup') %}<a href="{{ url_for('admin_backup') }}">Baixar backup</a>{% endif %}
       </span>
     </span>
     {% endif %}
@@ -37,7 +42,7 @@
     </label>
   </form>
   <div class="quem">
-    <span>{{ user.nome }}{% if user.perfil=='supervisor' %} <small class="tag">supervisor</small>{% endif %}</span>
+    <span>{{ user.nome }}{% if user.perfil!='usuario' %} <small class="tag">{{ PERFIS[user.perfil]|lower }}</small>{% endif %}</span>
     <a href="{{ url_for('trocar_senha') }}">Senha</a>
     <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="_csrf" value="{{ csrf() }}"><button class="link">Sair</button></form>
   </div>

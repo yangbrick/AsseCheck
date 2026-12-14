@@ -1,6 +1,25 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.3 - 14/12/2026
+-----------------------
+- Checklist da empresa: além de adicionar e remover, agora dá para EDITAR o texto
+  de um item. Toda alteração (adicionar, editar, remover) vale da competência
+  selecionada em diante; as competências anteriores não mudam.
+- Modelo geral do checklist (Cadastros > Modelo do checklist) segue a mesma regra:
+  muda da competência selecionada em diante, sem alterar o passado.
+- Novo perfil ADMINISTRADOR: tem acesso a tudo e define as permissões de cada
+  supervisor e usuário individualmente (Cadastros > Usuários e permissões).
+  O login "admin" passou a ser Administrador.
+- Permissões disponíveis: ver todas as empresas, ver logs, reabrir empresas,
+  alterações em lote, editar checklist da empresa, editar modelo do checklist,
+  cadastrar empresas, cadastrar usuários, baixar backup.
+  Padrão: supervisor com todas; usuário com lote e editar checklist da empresa.
+- Pedido de reabertura: quem não pode reabrir escolhe a quem pedir (aparecem só
+  as pessoas com a permissão de reabrir) e escreve o motivo. Quem recebe vê o
+  aviso na tela inicial e no menu "Pedidos", e aprova (reabre) ou recusa.
+  Tudo fica registrado no log.
+
 Versão 1.2 - 14/12/2026
 -----------------------
 - O checklist salva sozinho: cada item é gravado no momento em que é marcado

@@ -15,6 +15,7 @@
 </div>
 
 {% set fechada = t.status == 'concluida' %}
+{% set edita = pode('checklist_empresa') and not fechada %}
 <form method="post" id="form-checklist" data-marcar="{{ url_for('marcar', empresa_id=emp.id) }}">
   <input type="hidden" name="_csrf" value="{{ csrf() }}">
   {% if t.status == 'pendente' %}
@@ -24,7 +25,7 @@
   <p><small>Cada marcação é salva automaticamente.</small></p>
   {% endif %}
   <table class="tabela checklist">
-    <thead><tr><th>Item</th><th class="opcoes">Situação</th><th>Observação</th><th>Última alteração</th>{% if not fechada %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th>Item</th><th class="opcoes">Situação</th><th>Observação</th><th>Última alteração</th>{% if edita %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% set ns = namespace(grupo=None) %}
     {% for it in itens %}
@@ -32,7 +33,7 @@
       {% set m = marcados.get(it.id) %}
       {% set st = m.status if m else 'pendente' %}
       <tr class="item {{ st }}" data-item="{{ it.id }}">
-        <td>{{ it.descricao }}{% if it.empresa_id %} <small class="tag">só desta empresa</small>{% endif %}</td>
+        <td><span class="desc">{{ it.descricao }}</span>{% if it.empresa_id %} <small class="tag">só desta empresa</small>{% endif %}</td>
         <td class="opcoes">
           {% for k, v in STATUS_ITEM.items() %}
           <label class="op op-{{ k }}"><input type="radio" name="st_{{ it.id }}" value="{{ k }}" {{ 'checked' if st==k }} {{ 'disabled' if fechada }}> {{ v }}</label>
@@ -40,9 +41,12 @@
         </td>
         <td><input name="obs_{{ it.id }}" value="{{ m.obs if m and m.obs else '' }}" {{ 'disabled' if fechada }} class="obs" placeholder="{{ '' if fechada else 'salva ao sair do campo' }}"></td>
         <td class="ultima"><small>{% if m %}{{ m.usuario or '' }}<br>{{ m.atualizado_em|dt }}{% endif %}</small></td>
-        {% if not fechada %}
-        <td><button class="link remover" formaction="{{ url_for('editar_itens', empresa_id=emp.id, acao='remover', item_id=it.id) }}"
-             formnovalidate onclick="return confirm('Remover este item do checklist desta empresa?\n\n{{ it.descricao|replace("'", "") }}')" title="Remover item desta empresa">remover</button></td>
+        {% if edita %}
+        <td class="nowrap">
+          <button type="button" class="link" onclick="editarItem({{ it.id }}, this)" title="Editar o texto deste item">editar</button> ·
+          <button class="link remover" formaction="{{ url_for('editar_itens', empresa_id=emp.id, acao='remover', item_id=it.id) }}"
+             formnovalidate onclick="return confirm('Remover este item do checklist desta empresa a partir de {{ comp|comp }}?\n\n{{ it.descricao|replace("'", "") }}')" title="Remover item desta empresa">remover</button>
+        </td>
         {% endif %}
       </tr>
     {% endfor %}
@@ -50,8 +54,10 @@
   </table>
   <div class="acoes">
     {% if fechada %}
+      {% if pode('reabrir') %}
       <input name="motivo" placeholder="Motivo da reabertura (opcional)" class="obs">
       <button class="btn" name="acao" value="reabrir" onclick="return confirm('Reabrir esta empresa?')">Reabrir</button>
+      {% endif %}
     {% else %}
       <button class="btn primario" name="acao" value="finalizar" onclick="return confirm('Finalizar esta empresa? Será registrado seu usuário, a data e o tempo total.')">✔ Finalizar empresa</button>
       <span id="salvando" class="salvando"></span>
@@ -59,7 +65,14 @@
   </div>
 </form>
 
-{% if not fechada %}
+{% if edita %}
+<form method="post" action="{{ url_for('editar_itens', empresa_id=emp.id) }}" id="form-editar" hidden>
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <input type="hidden" name="acao" value="editar">
+  <input type="hidden" name="item_id">
+  <input type="hidden" name="descricao">
+</form>
+<p><small>Adicionar, editar ou remover itens vale para esta empresa a partir de <strong>{{ comp|comp }}</strong> e para as competências seguintes. As competências anteriores não mudam.</small></p>
 <div class="duas-colunas">
   <section>
     <h2>Adicionar item ao checklist desta empresa</h2>
@@ -80,7 +93,7 @@
       <input type="hidden" name="acao" value="restaurar">
       <table class="tabela compacta"><tbody>
       {% for it in removidos %}
-        <tr><td>{{ it.descricao }}</td><td><small>{{ it.usuario or '' }} {{ it.removido_em|dt }}</small></td>
+        <tr><td>{{ it.descricao }}</td><td><small>desde {{ it.removido_desde|comp }} · {{ it.usuario or '' }}</small></td>
           <td><button class="link" name="item_id" value="{{ it.id }}">restaurar</button></td></tr>
       {% endfor %}
       </tbody></table>
@@ -88,6 +101,39 @@
     {% endif %}
   </section>
 </div>
+{% endif %}
+
+{% if fechada and not pode('reabrir') %}
+<h2>Pedir reabertura</h2>
+{% if pedido_aberto %}
+  <p class="aviso info">Já existe um pedido de reabertura aguardando resposta (veja abaixo).</p>
+{% elif aprovadores %}
+<form method="post" action="{{ url_for('pedir_reabertura', empresa_id=emp.id) }}" class="form-linha">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <label>Pedir para<select name="destinatario_id" required>
+    <option value="">Escolha…</option>
+    {% for u in aprovadores %}<option value="{{ u.id }}">{{ u.nome }} ({{ PERFIS[u.perfil] }})</option>{% endfor %}
+  </select></label>
+  <label style="flex:1">Motivo<input name="motivo" required placeholder="Por que precisa reabrir?"></label>
+  <button class="btn primario">Enviar pedido</button>
+</form>
+{% else %}
+  <p class="aviso erro">Ninguém tem permissão para reabrir empresas. Fale com o administrador.</p>
+{% endif %}
+{% endif %}
+
+{% if pedidos %}
+<h2>Pedidos de reabertura desta competência</h2>
+<table class="tabela compacta">
+  <thead><tr><th>Data</th><th>Pedido por</th><th>Para</th><th>Motivo</th><th>Situação</th><th>Resposta</th></tr></thead>
+  <tbody>
+  {% for p in pedidos %}
+    <tr><td class="data">{{ p.criado_em|dt }}</td><td>{{ p.solicitante }}</td><td>{{ p.destinatario }}</td><td>{{ p.motivo }}</td>
+      <td><span class="st {{ 'concluida' if p.status=='aprovado' else ('andamento' if p.status=='pendente' else 'pendente') }}">{{ {'pendente':'Aguardando','aprovado':'Aprovado','recusado':'Recusado'}[p.status] }}</span></td>
+      <td class="det">{% if p.resolvido_em %}{{ p.resolvido_por_nome }} em {{ p.resolvido_em|dt }}{{ ': ' ~ p.resposta if p.resposta }}{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
 {% endif %}
 
 <h2>Histórico desta competência</h2>

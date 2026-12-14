@@ -8,12 +8,25 @@
   <div class="form-linha">
     <label>Nome<input name="nome" value="{{ u.nome }}" required></label>
     <label>Perfil<select name="perfil">
-      <option value="usuario" {{ 'selected' if u.perfil=='usuario' }}>Usuário</option>
-      <option value="supervisor" {{ 'selected' if u.perfil=='supervisor' }}>Supervisor</option>
+      {% for p in perfis %}<option value="{{ p }}" {{ 'selected' if u.perfil==p }}>{{ PERFIS[p] }}</option>{% endfor %}
     </select></label>
     <label>Redefinir senha<input name="senha" placeholder="deixe vazio para manter" minlength="4"></label>
     <label class="check"><input type="checkbox" name="ativo" {{ 'checked' if u.ativo }}> Ativo</label>
   </div>
+
+  {% if user.perfil == 'admin' %}
+  <h2>Permissões</h2>
+  {% if u.perfil == 'admin' %}
+    <p class="aviso info">Administrador tem acesso a tudo.</p>
+  {% else %}
+  <div class="perms">
+    {% for p, desc in PERMISSOES %}
+      <label class="check"><input type="checkbox" name="perms" value="{{ p }}" {{ 'checked' if p in perms_u }}> {{ desc }}</label>
+    {% endfor %}
+    <label class="check"><input type="checkbox" name="padrao_perfil"> <em>Voltar às permissões padrão do perfil escolhido</em></label>
+  </div>
+  {% endif %}
+  {% endif %}
 
   <h2>Empresas deste usuário <small><span id="n-sel">0</span> de {{ emps|length }} marcada(s)</small></h2>
   <div class="filtros">
@@ -24,7 +37,7 @@
   <div class="lista-check">
     {% for e in emps %}
       <label class="linha-filtro"><input type="checkbox" class="sel" name="empresas" value="{{ e.id }}" {{ 'checked' if e.marcada }}> {{ e.codigo ~ ' · ' if e.codigo }}{{ e.nome }} {% if e.regime %}<small>({{ e.regime }})</small>{% endif %}</label>
-    {% else %}<p class="vazio">Nenhuma empresa cadastrada. <a href="{{ url_for('admin_empresas') }}">Cadastrar empresas</a></p>
+    {% else %}<p class="vazio">Nenhuma empresa cadastrada.</p>
     {% endfor %}
   </div>
   <div class="acoes"><button class="btn primario">Salvar</button></div>

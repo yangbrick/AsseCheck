@@ -77,6 +77,20 @@
     });
   }
 
+  // Editar o texto de um item do checklist da empresa
+  window.editarItem = function (id, btn) {
+    var tr = btn.closest('tr');
+    var atual = tr.querySelector('.desc').textContent;
+    var novo = prompt('Novo texto do item (vale desta competência em diante):', atual);
+    if (novo === null) return;
+    novo = novo.trim();
+    if (!novo || novo === atual) return;
+    var f = document.getElementById('form-editar');
+    f.querySelector('input[name=item_id]').value = id;
+    f.querySelector('input[name=descricao]').value = novo;
+    f.submit();
+  };
+
   // Filtro de lista com checkboxes (tela do usuário)
   var filtro = document.getElementById('filtro-lista');
   if (filtro) {

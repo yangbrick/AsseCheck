@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Pedidos de reabertura{% endblock %}
+{% block content %}
+<h1>Pedidos de reabertura</h1>
+
+<h2>Aguardando resposta</h2>
+<table class="tabela">
+  <thead><tr><th>Data</th><th>Empresa</th><th>Comp.</th><th>Pedido por</th><th>Para</th><th>Motivo</th><th>Responder</th></tr></thead>
+  <tbody>
+  {% for p in pendentes %}
+    <tr class="{{ 'destaque' if p.destinatario_id == user.id }}">
+      <td class="data">{{ p.criado_em|dt }}</td>
+      <td><a href="{{ url_for('tarefa', empresa_id=p.empresa_id) }}">{{ p.codigo ~ ' · ' if p.codigo }}{{ p.empresa }}</a></td>
+      <td>{{ p.competencia|comp }}</td><td>{{ p.solicitante }}</td>
+      <td>{{ p.destinatario }}{% if p.destinatario_id == user.id %} <small class="tag">você</small>{% endif %}</td>
+      <td>{{ p.motivo }}</td>
+      <td>
+        <form method="post" class="form-linha">
+          <input type="hidden" name="_csrf" value="{{ csrf() }}">
+          <input type="hidden" name="pedido_id" value="{{ p.id }}">
+          <input name="resposta" placeholder="Resposta (opcional)" size="18">
+          <button class="btn primario" name="acao" value="aprovar">Aprovar e reabrir</button>
+          <button class="btn" name="acao" value="recusar">Recusar</button>
+        </form>
+      </td>
+    </tr>
+  {% else %}<tr><td colspan="7" class="vazio">Nenhum pedido aguardando.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p><small>A competência do pedido pode ser diferente da selecionada no topo. Para abrir a empresa naquela competência, troque a competência no topo.</small></p>
+
+<h2>Respondidos (últimos 100)</h2>
+<table class="tabela compacta">
+  <thead><tr><th>Data</th><th>Empresa</th><th>Comp.</th><th>Pedido por</th><th>Para</th><th>Motivo</th><th>Situação</th><th>Resposta</th></tr></thead>
+  <tbody>
+  {% for p in resolvidos %}
+    <tr><td class="data">{{ p.criado_em|dt }}</td><td>{{ p.empresa }}</td><td>{{ p.competencia|comp }}</td><td>{{ p.solicitante }}</td><td>{{ p.destinatario }}</td>
+      <td>{{ p.motivo }}</td><td>{{ STATUS_PEDIDO[p.status] }}</td>
+      <td class="det">{{ p.resolvido_por_nome or '' }} {{ p.resolvido_em|dt }}{{ ': ' ~ p.resposta if p.resposta }}</td></tr>
+  {% else %}<tr><td colspan="8" class="vazio">Nenhum.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

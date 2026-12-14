@@ -2,8 +2,10 @@
 {% block title %}Checklist{% endblock %}
 {% block content %}
 <h1>Modelo do checklist fiscal</h1>
-<p class="aviso info">Este é um checklist <strong>provisório</strong>. Ajuste os itens para ficar igual ao checklist atual do escritório.
-Itens desativados somem das telas mas ficam no histórico. Mudanças valem para todas as competências em aberto.</p>
+<p class="aviso info">Este é um checklist <strong>provisório</strong>. Ajuste os itens para ficar igual ao checklist atual do escritório.<br>
+Alterações aqui valem para todas as empresas a partir da competência <strong>{{ comp|comp }}</strong> (selecionada no topo) e seguintes.
+As competências anteriores não mudam. Desmarcar "Ativo" remove o item dali em diante.
+Empresas que tiverem editado ou removido um item continuam com a versão delas.</p>
 <form method="post">
   <input type="hidden" name="_csrf" value="{{ csrf() }}">
   <table class="tabela">

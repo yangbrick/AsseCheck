@@ -20,7 +20,7 @@ from flask import (Flask, Response, abort, flash, g, redirect, render_template,
                    request, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 
 # --------------------------------------------------------------------------
@@ -46,6 +46,24 @@ app = Flask(__name__,
 
 STATUS_TAREFA = {"pendente": "Não iniciada", "andamento": "Em andamento", "concluida": "Concluída"}
 STATUS_ITEM = {"pendente": "Pendente", "ok": "Feito", "na": "Não se aplica"}
+STATUS_PEDIDO = {"pendente": "Aguardando", "aprovado": "Aprovado", "recusado": "Recusado"}
+
+PERFIS = {"admin": "Administrador", "supervisor": "Supervisor", "usuario": "Usuário"}
+PERMISSOES = [
+    ("ver_todas", "Ver todas as empresas e o andamento de todos"),
+    ("ver_logs", "Ver os logs de todos os usuários"),
+    ("reabrir", "Reabrir empresas finalizadas (e receber pedidos de reabertura)"),
+    ("lote", "Usar alterações em lote"),
+    ("checklist_empresa", "Adicionar, editar e remover itens do checklist de uma empresa"),
+    ("checklist_modelo", "Editar o modelo geral do checklist"),
+    ("empresas", "Cadastrar e editar empresas"),
+    ("usuarios", "Cadastrar usuários e atribuir empresas"),
+    ("backup", "Baixar backup do banco de dados"),
+]
+PERM_PADRAO = {
+    "supervisor": [p for p, _ in PERMISSOES],
+    "usuario": ["lote", "checklist_empresa"],
+}
 
 CHECKLIST_PROVISORIO = [
     ("Entradas", "Importar XMLs de notas fiscais de entrada (NF-e/CT-e)"),
@@ -123,10 +141,22 @@ CREATE TABLE IF NOT EXISTS logs(
   ip TEXT);
 CREATE TABLE IF NOT EXISTS config(chave TEXT PRIMARY KEY, valor TEXT);
 CREATE TABLE IF NOT EXISTS empresa_item_oculto(
+  id INTEGER PRIMARY KEY,
   empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
   item_id INTEGER NOT NULL REFERENCES checklist_itens(id),
-  usuario_id INTEGER, criado_em TEXT,
-  PRIMARY KEY(empresa_id, item_id));
+  desde TEXT, ate TEXT, tipo TEXT NOT NULL DEFAULT 'removido',
+  usuario_id INTEGER, criado_em TEXT);
+CREATE TABLE IF NOT EXISTS usuario_permissao(
+  usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  permissao TEXT NOT NULL,
+  PRIMARY KEY(usuario_id, permissao));
+CREATE TABLE IF NOT EXISTS pedidos_reabertura(
+  id INTEGER PRIMARY KEY,
+  tarefa_id INTEGER NOT NULL REFERENCES tarefas(id) ON DELETE CASCADE,
+  empresa_id INTEGER, competencia TEXT,
+  solicitante_id INTEGER, destinatario_id INTEGER, motivo TEXT,
+  status TEXT NOT NULL DEFAULT 'pendente',
+  criado_em TEXT, resolvido_em TEXT, resolvido_por INTEGER, resposta TEXT);
 CREATE INDEX IF NOT EXISTS ix_logs_data ON logs(criado_em);
 CREATE INDEX IF NOT EXISTS ix_tarefas_comp ON tarefas(competencia);
 """
@@ -167,10 +197,37 @@ def init_db():
     cols = [r[1] for r in con.execute("PRAGMA table_info(checklist_itens)").fetchall()]
     if "empresa_id" not in cols:  # v1.2: itens próprios de uma empresa (NULL = modelo geral)
         con.execute("ALTER TABLE checklist_itens ADD COLUMN empresa_id INTEGER REFERENCES empresas(id)")
+    # v1.3: cada item vale de `desde` (inclusive) até `ate` (exclusive), em competências AAAA-MM
+    for col in ("desde TEXT", "ate TEXT", "origem_id INTEGER"):
+        if col.split()[0] not in cols:
+            con.execute(f"ALTER TABLE checklist_itens ADD COLUMN {col}")
+    ocols = [r[1] for r in con.execute("PRAGMA table_info(empresa_item_oculto)").fetchall()]
+    if "desde" not in ocols:
+        con.executescript("""
+            ALTER TABLE empresa_item_oculto RENAME TO _oculto_v12;
+            CREATE TABLE empresa_item_oculto(
+              id INTEGER PRIMARY KEY,
+              empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+              item_id INTEGER NOT NULL REFERENCES checklist_itens(id),
+              desde TEXT, ate TEXT, tipo TEXT NOT NULL DEFAULT 'removido',
+              usuario_id INTEGER, criado_em TEXT);
+            INSERT INTO empresa_item_oculto(empresa_id, item_id, usuario_id, criado_em)
+              SELECT empresa_id, item_id, usuario_id, criado_em FROM _oculto_v12;
+            DROP TABLE _oculto_v12;""")
     if con.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0] == 0:
         con.execute(
             "INSERT INTO usuarios(nome, login, senha_hash, perfil, trocar_senha, criado_em) VALUES(?,?,?,?,1,?)",
-            ("Administrador", "admin", generate_password_hash("admin"), "supervisor", agora()))
+            ("Administrador", "admin", generate_password_hash("admin"), "admin", agora()))
+    if not con.execute("SELECT 1 FROM config WHERE chave='permissoes_v13'").fetchone():
+        # v1.3: o login "admin" original vira Administrador; os demais recebem as permissões padrão do perfil
+        con.execute("UPDATE usuarios SET perfil='admin' WHERE login='admin' AND perfil='supervisor'")
+        if not con.execute("SELECT 1 FROM usuarios WHERE perfil='admin'").fetchone():
+            con.execute("UPDATE usuarios SET perfil='admin' WHERE id=(SELECT MIN(id) FROM usuarios "
+                        "WHERE perfil='supervisor')")
+        for uid, perfil in con.execute("SELECT id, perfil FROM usuarios").fetchall():
+            for p in PERM_PADRAO.get(perfil, []):
+                con.execute("INSERT OR IGNORE INTO usuario_permissao VALUES(?,?)", (uid, p))
+        con.execute("INSERT INTO config(chave, valor) VALUES('permissoes_v13', ?)", (agora(),))
     if con.execute("SELECT COUNT(*) FROM checklist_itens").fetchone()[0] == 0:
         for i, (grupo, desc) in enumerate(CHECKLIST_PROVISORIO, start=1):
             con.execute("INSERT INTO checklist_itens(ordem, grupo, descricao) VALUES(?,?,?)", (i * 10, grupo, desc))
@@ -279,7 +336,14 @@ def f_dur(t):
 
 @app.context_processor
 def inject():
+    n_pedidos = 0
+    if g.get("user") is not None and pode("reabrir"):
+        n_pedidos = db().execute("SELECT COUNT(*) FROM pedidos_reabertura WHERE status='pendente' AND "
+                                 "destinatario_id=?", (g.user["id"],)).fetchone()[0]
     return {
+        "pode": pode,
+        "PERFIS": PERFIS,
+        "n_pedidos": n_pedidos,
         "user": g.get("user"),
         "comp": comp_atual() if g.get("user") else None,
         "comps": comp_lista(),
@@ -302,11 +366,14 @@ def csrf_token():
 @app.before_request
 def before():
     g.user = None
+    g.perms = set()
     uid = session.get("uid")
     if uid:
         u = db().execute("SELECT * FROM usuarios WHERE id=? AND ativo=1", (uid,)).fetchone()
         if u:
             g.user = u
+            g.perms = {r[0] for r in db().execute("SELECT permissao FROM usuario_permissao WHERE usuario_id=?",
+                                                  (uid,)).fetchall()}
         else:
             session.clear()
     if request.method == "POST":
@@ -325,22 +392,46 @@ def login_required(f):
     return w
 
 
-def supervisor_required(f):
+def is_admin():
+    return g.get("user") is not None and g.user["perfil"] == "admin"
+
+
+def pode(perm):
+    """Administrador pode tudo; os demais conforme as permissões dadas pelo administrador."""
+    return is_admin() or perm in g.get("perms", set())
+
+
+def perm_required(perm):
+    def deco(f):
+        @wraps(f)
+        @login_required
+        def w(*a, **k):
+            if not pode(perm):
+                abort(403)
+            return f(*a, **k)
+        return w
+    return deco
+
+
+def admin_required(f):
     @wraps(f)
     @login_required
     def w(*a, **k):
-        if g.user["perfil"] != "supervisor":
+        if not is_admin():
             abort(403)
         return f(*a, **k)
     return w
 
 
-def is_sup():
-    return g.user is not None and g.user["perfil"] == "supervisor"
+def usuarios_com_permissao(perm, exceto=None):
+    return db().execute(
+        "SELECT u.* FROM usuarios u WHERE u.ativo=1 AND u.id<>? AND (u.perfil='admin' OR EXISTS "
+        "(SELECT 1 FROM usuario_permissao p WHERE p.usuario_id=u.id AND p.permissao=?)) ORDER BY u.nome",
+        (exceto or 0, perm)).fetchall()
 
 
 def pode_acessar(empresa_id):
-    if is_sup():
+    if pode("ver_todas"):
         return True
     return db().execute("SELECT 1 FROM usuario_empresa WHERE usuario_id=? AND empresa_id=?",
                         (g.user["id"], empresa_id)).fetchone() is not None
@@ -416,20 +507,71 @@ def set_competencia():
 # --------------------------------------------------------------------------
 # Consultas de tarefas
 # --------------------------------------------------------------------------
-def aplica(e):
-    """Condição SQL: item `ci` vale para a empresa `e` (modelo geral não removido + itens próprios)."""
-    return (f"ci.ativo=1 AND (ci.empresa_id IS NULL OR ci.empresa_id={e}) AND NOT EXISTS "
-            f"(SELECT 1 FROM empresa_item_oculto o WHERE o.empresa_id={e} AND o.item_id=ci.id)")
+def vigente(alias, c):
+    """Condição SQL: registro `alias` (com colunas desde/ate) vale na competência `c`."""
+    return f"({alias}.desde IS NULL OR {alias}.desde<={c}) AND ({alias}.ate IS NULL OR {alias}.ate>{c})"
 
 
-def itens_empresa(empresa_id):
-    return db().execute(f"SELECT ci.* FROM checklist_itens ci WHERE {aplica('?')} ORDER BY ci.ordem, ci.id",
-                        (empresa_id, empresa_id)).fetchall()
+def aplica(e, c):
+    """Condição SQL: item `ci` vale para a empresa `e` na competência `c`
+    (modelo geral não removido para a empresa + itens próprios da empresa)."""
+    return (f"ci.ativo=1 AND (ci.empresa_id IS NULL OR ci.empresa_id={e}) AND {vigente('ci', c)} AND NOT EXISTS "
+            f"(SELECT 1 FROM empresa_item_oculto o WHERE o.empresa_id={e} AND o.item_id=ci.id "
+            f"AND {vigente('o', c)})")
 
 
-def itens_modelo():
-    return db().execute("SELECT * FROM checklist_itens WHERE ativo=1 AND empresa_id IS NULL "
-                        "ORDER BY ordem, id").fetchall()
+def itens_empresa(empresa_id, comp):
+    return db().execute(f"SELECT ci.* FROM checklist_itens ci WHERE {aplica(':e', ':c')} ORDER BY ci.ordem, ci.id",
+                        {"e": empresa_id, "c": comp}).fetchall()
+
+
+def itens_modelo(comp):
+    return db().execute(f"SELECT ci.* FROM checklist_itens ci WHERE ci.ativo=1 AND ci.empresa_id IS NULL "
+                        f"AND {vigente('ci', ':c')} ORDER BY ci.ordem, ci.id", {"c": comp}).fetchall()
+
+
+def encerrar_item(it, comp):
+    """Item deixa de valer a partir de `comp`; competências anteriores não mudam."""
+    if it["desde"] and it["desde"] >= comp:
+        db().execute("UPDATE checklist_itens SET ativo=0 WHERE id=?", (it["id"],))
+    else:
+        db().execute("UPDATE checklist_itens SET ate=? WHERE id=?", (comp, it["id"]))
+
+
+def mover_marcacoes(de_id, para_id, comp, empresa_id=None):
+    """Leva as marcações já feitas da competência `comp` em diante para a nova versão do item."""
+    sql = ("UPDATE tarefa_itens SET item_id=? WHERE item_id=? AND tarefa_id IN "
+           "(SELECT id FROM tarefas WHERE competencia>=?")
+    args = [para_id, de_id, comp]
+    if empresa_id:
+        sql += " AND empresa_id=?"
+        args.append(empresa_id)
+    db().execute(sql + ")", args)
+
+
+def nova_versao_item(it, comp, descricao, grupo):
+    """Altera texto/grupo de um item valendo de `comp` em diante. Devolve o id vigente."""
+    if it["desde"] and it["desde"] >= comp:
+        db().execute("UPDATE checklist_itens SET descricao=?, grupo=? WHERE id=?", (descricao, grupo, it["id"]))
+        return it["id"]
+    db().execute("UPDATE checklist_itens SET ate=? WHERE id=?", (comp, it["id"]))
+    novo = db().execute(
+        "INSERT INTO checklist_itens(ordem, grupo, descricao, ativo, empresa_id, desde, ate, origem_id) "
+        "VALUES(?,?,?,1,?,?,?,?)",
+        (it["ordem"], grupo, descricao, it["empresa_id"], comp, it["ate"], it["id"])).lastrowid
+    mover_marcacoes(it["id"], novo, comp)
+    # empresas que tinham removido o item antigo continuam sem a versão nova
+    for o in db().execute(f"SELECT * FROM empresa_item_oculto o WHERE item_id=? AND (o.ate IS NULL OR o.ate>?)",
+                          (it["id"], comp)).fetchall():
+        db().execute("INSERT INTO empresa_item_oculto(empresa_id, item_id, desde, ate, tipo, usuario_id, criado_em) "
+                     "VALUES(?,?,?,?,?,?,?)", (o["empresa_id"], novo, max(o["desde"] or comp, comp), o["ate"],
+                                               o["tipo"], o["usuario_id"], o["criado_em"]))
+    return novo
+
+
+def ocultar_item(empresa_id, item_id, comp, tipo="removido"):
+    db().execute("INSERT INTO empresa_item_oculto(empresa_id, item_id, desde, tipo, usuario_id, criado_em) "
+                 "VALUES(?,?,?,?,?,?)", (empresa_id, item_id, comp, tipo, g.user["id"], agora()))
 
 
 def consulta_tarefas(comp, usuario_id=None, status=None, busca=None, ids=None):
@@ -438,8 +580,8 @@ def consulta_tarefas(comp, usuario_id=None, status=None, busca=None, ids=None):
            t.id AS tarefa_id, t.status, t.iniciado_em, t.finalizado_em,
            ui.nome AS iniciado_por_nome, uf.nome AS finalizado_por_nome,
            (SELECT COUNT(*) FROM tarefa_itens ti JOIN checklist_itens ci ON ci.id=ti.item_id
-              WHERE ti.tarefa_id=t.id AND ti.status IN ('ok','na') AND {aplica('e.id')}) AS feitos,
-           (SELECT COUNT(*) FROM checklist_itens ci WHERE {aplica('e.id')}) AS n_itens,
+              WHERE ti.tarefa_id=t.id AND ti.status IN ('ok','na') AND {aplica('e.id', 't.competencia')}) AS feitos,
+           (SELECT COUNT(*) FROM checklist_itens ci WHERE {aplica('e.id', 't.competencia')}) AS n_itens,
            (SELECT GROUP_CONCAT(u.nome, ', ') FROM usuario_empresa ue JOIN usuarios u ON u.id=ue.usuario_id
               WHERE ue.empresa_id=e.id AND u.ativo=1) AS responsaveis
     FROM empresas e
@@ -493,7 +635,8 @@ def dashboard():
     ensure_tarefas(comp)
     minhas = consulta_tarefas(comp, usuario_id=g.user["id"])
     ctx = {"r": resumo(minhas), "proximas": [t for t in minhas if t["status"] != "concluida"][:12]}
-    if is_sup():
+    ctx["pedidos"] = pedidos_para_mim() if pode("reabrir") else []
+    if pode("ver_todas"):
         todas = consulta_tarefas(comp)
         ctx["geral"] = resumo(todas)
         por_usuario = []
@@ -523,7 +666,7 @@ def empresas():
     busca = request.args.get("q", "").strip()
     uid = g.user["id"]
     filtro_usuario = None
-    if is_sup():
+    if pode("ver_todas"):
         fu = request.args.get("usuario", "")
         filtro_usuario = int(fu) if fu.isdigit() else None
         uid = filtro_usuario
@@ -536,9 +679,10 @@ def empresas():
             [[t["codigo"], t["nome"], t["cnpj"], t["regime"], t["responsaveis"], STATUS_TAREFA[t["status"]],
               f"{t['feitos']}/{t['n_itens']}", f_dt(t["iniciado_em"]), t["iniciado_por_nome"],
               f_dt(t["finalizado_em"]), t["finalizado_por_nome"], f_dur(t)] for t in tarefas])
-    usuarios = db().execute("SELECT * FROM usuarios WHERE ativo=1 ORDER BY nome").fetchall() if is_sup() else []
+    usuarios = (db().execute("SELECT * FROM usuarios WHERE ativo=1 ORDER BY nome").fetchall()
+                if pode("ver_todas") or pode("usuarios") else [])
     return render_template("empresas.html", tarefas=tarefas, status=status, busca=busca, usuarios=usuarios,
-                           filtro_usuario=filtro_usuario, itens=itens_modelo(), r=resumo(tarefas))
+                           filtro_usuario=filtro_usuario, itens=itens_modelo(comp), r=resumo(tarefas))
 
 
 def get_tarefa(empresa_id, comp):
@@ -561,9 +705,9 @@ def iniciar(t):
 
 def itens_pendentes(t):
     return db().execute(
-        "SELECT COUNT(*) FROM checklist_itens ci LEFT JOIN tarefa_itens ti ON ti.item_id=ci.id AND ti.tarefa_id=? "
-        f"WHERE {aplica('?')} AND COALESCE(ti.status,'pendente')='pendente'",
-        (t["id"], t["empresa_id"], t["empresa_id"])).fetchone()[0]
+        "SELECT COUNT(*) FROM checklist_itens ci LEFT JOIN tarefa_itens ti ON ti.item_id=ci.id AND ti.tarefa_id=:t "
+        f"WHERE {aplica(':e', ':c')} AND COALESCE(ti.status,'pendente')='pendente'",
+        {"t": t["id"], "e": t["empresa_id"], "c": t["competencia"]}).fetchone()[0]
 
 
 def finalizar(t):
@@ -616,14 +760,17 @@ def tarefa(empresa_id):
         abort(403)
     comp = comp_atual()
     t = get_tarefa(empresa_id, comp)
-    itens = itens_empresa(empresa_id)
+    itens = itens_empresa(empresa_id, comp)
 
     if request.method == "POST":
         acao = request.form.get("acao", "finalizar")
         if acao == "iniciar":
             iniciar(t)
         elif acao == "reabrir":
-            reabrir(t, request.form.get("motivo", "").strip())
+            if not pode("reabrir"):
+                abort(403)
+            if reabrir(t, request.form.get("motivo", "").strip()):
+                resolver_pedidos_da_tarefa(t, "aprovado", "Reaberta diretamente")
         else:
             if t["status"] == "concluida":
                 flash("Empresa já concluída nesta competência. Reabra para alterar.", "erro")
@@ -646,8 +793,6 @@ def tarefa(empresa_id):
                     flash("Ainda há itens pendentes. Marque todos como Feito ou Não se aplica para finalizar.", "erro")
                 elif res == "ok":
                     flash(f"{emp['nome']} finalizada.", "ok")
-            elif alterados:
-                flash("Checklist salvo.", "ok")
         db().commit()
         return redirect(url_for("tarefa", empresa_id=empresa_id))
 
@@ -659,13 +804,21 @@ def tarefa(empresa_id):
         "SELECT l.*, u.nome AS usuario FROM logs l LEFT JOIN usuarios u ON u.id=l.usuario_id "
         "WHERE l.empresa_id=? AND l.competencia=? ORDER BY l.id DESC LIMIT 50", (empresa_id, comp)).fetchall()
     removidos = db().execute(
-        "SELECT ci.*, u.nome AS usuario, o.criado_em AS removido_em FROM empresa_item_oculto o "
+        "SELECT ci.*, u.nome AS usuario, o.desde AS removido_desde FROM empresa_item_oculto o "
         "JOIN checklist_itens ci ON ci.id=o.item_id LEFT JOIN usuarios u ON u.id=o.usuario_id "
-        "WHERE o.empresa_id=? AND ci.ativo=1 ORDER BY ci.ordem", (empresa_id,)).fetchall()
+        f"WHERE o.empresa_id=:e AND o.tipo='removido' AND {vigente('o', ':c')} AND ci.ativo=1 "
+        f"AND {vigente('ci', ':c')} ORDER BY ci.ordem", {"e": empresa_id, "c": comp}).fetchall()
     grupos = [r[0] for r in db().execute(
         "SELECT DISTINCT grupo FROM checklist_itens WHERE ativo=1 AND grupo<>'' ORDER BY grupo").fetchall()]
+    pedidos = db().execute(
+        "SELECT p.*, us.nome AS solicitante, ud.nome AS destinatario, ur.nome AS resolvido_por_nome "
+        "FROM pedidos_reabertura p LEFT JOIN usuarios us ON us.id=p.solicitante_id "
+        "LEFT JOIN usuarios ud ON ud.id=p.destinatario_id LEFT JOIN usuarios ur ON ur.id=p.resolvido_por "
+        "WHERE p.tarefa_id=? ORDER BY p.id DESC", (t["id"],)).fetchall()
     return render_template("tarefa.html", emp=emp, t=t, tf=t_full[0] if t_full else None, itens=itens,
-                           marcados=marcados, hist=hist, removidos=removidos, grupos=grupos)
+                           marcados=marcados, hist=hist, removidos=removidos, grupos=grupos, pedidos=pedidos,
+                           aprovadores=usuarios_com_permissao("reabrir", exceto=g.user["id"]),
+                           pedido_aberto=any(p["status"] == "pendente" for p in pedidos))
 
 
 @app.route("/empresa/<int:empresa_id>/marcar", methods=["POST"])
@@ -679,8 +832,8 @@ def marcar(empresa_id):
     if t["status"] == "concluida":
         return {"ok": False, "erro": "Empresa já concluída nesta competência. Reabra para alterar."}, 409
     iid = request.form.get("item_id", "")
-    it = db().execute(f"SELECT ci.* FROM checklist_itens ci WHERE ci.id=? AND {aplica('?')}",
-                      (iid if iid.isdigit() else 0, empresa_id, empresa_id)).fetchone()
+    it = db().execute(f"SELECT ci.* FROM checklist_itens ci WHERE ci.id=:i AND {aplica(':e', ':c')}",
+                      {"i": iid if iid.isdigit() else 0, "e": empresa_id, "c": comp}).fetchone()
     if it is None:
         return {"ok": False, "erro": "Item não encontrado. Recarregue a página."}, 404
     st = request.form.get("status", "pendente")
@@ -699,18 +852,30 @@ def marcar(empresa_id):
 
 
 @app.route("/empresa/<int:empresa_id>/itens", methods=["POST"])
-@login_required
+@perm_required("checklist_empresa")
 def editar_itens(empresa_id):
-    """Usuário ou supervisor adiciona/remove itens do checklist desta empresa."""
+    """Adiciona, edita, remove ou restaura itens do checklist desta empresa.
+    Vale da competência selecionada em diante; competências anteriores não mudam."""
     emp = db().execute("SELECT * FROM empresas WHERE id=?", (empresa_id,)).fetchone()
     if emp is None:
         abort(404)
     if not pode_acessar(empresa_id):
         abort(403)
     comp = comp_atual()
+    t = get_tarefa(empresa_id, comp)
+    if t["status"] == "concluida":
+        flash("Empresa concluída nesta competência: reabra para alterar o checklist.", "erro")
+        return redirect(url_for("tarefa", empresa_id=empresa_id))
     acao = request.values.get("acao")
     iid = request.values.get("item_id", "")
     iid = int(iid) if iid.isdigit() else 0
+    a_partir = f" (a partir de {fmt_comp(comp)})"
+    it = None
+    if acao in ("editar", "remover"):
+        it = db().execute(f"SELECT ci.* FROM checklist_itens ci WHERE ci.id=:i AND {aplica(':e', ':c')}",
+                          {"i": iid, "e": empresa_id, "c": comp}).fetchone()
+        if it is None:
+            abort(404)
     if acao == "adicionar":
         desc = request.form.get("descricao", "").strip()
         grupo = request.form.get("grupo", "").strip() or "Outros"
@@ -721,33 +886,132 @@ def editar_itens(empresa_id):
                                  "AND (empresa_id IS NULL OR empresa_id=?)", (grupo, empresa_id)).fetchone()[0]
             if not ordem:
                 ordem = db().execute("SELECT COALESCE(MAX(ordem),0) FROM checklist_itens").fetchone()[0] + 10
-            db().execute("INSERT INTO checklist_itens(ordem, grupo, descricao, empresa_id) VALUES(?,?,?,?)",
-                         (ordem + 1, grupo, desc, empresa_id))
-            log("Adicionou item ao checklist da empresa", empresa_id, comp, f"{grupo}: {desc}")
-            flash("Item adicionado ao checklist desta empresa.", "ok")
-    elif acao == "remover":
-        it = db().execute("SELECT * FROM checklist_itens WHERE id=? AND ativo=1", (iid,)).fetchone()
-        if it is None or (it["empresa_id"] and it["empresa_id"] != empresa_id):
-            abort(404)
+            db().execute("INSERT INTO checklist_itens(ordem, grupo, descricao, empresa_id, desde) VALUES(?,?,?,?,?)",
+                         (ordem + 1, grupo, desc, empresa_id, comp))
+            log("Adicionou item ao checklist da empresa", empresa_id, comp, f"{grupo}: {desc}{a_partir}")
+            flash(f"Item adicionado ao checklist desta empresa{a_partir}.", "ok")
+    elif acao == "editar":
+        desc = request.form.get("descricao", "").strip()
+        if not desc or desc == it["descricao"]:
+            return redirect(url_for("tarefa", empresa_id=empresa_id))
         if it["empresa_id"]:
-            db().execute("UPDATE checklist_itens SET ativo=0 WHERE id=?", (iid,))
+            nova_versao_item(it, comp, desc, it["grupo"])
+        else:  # item do modelo geral: a empresa passa a ter uma cópia própria com o novo texto
+            ocultar_item(empresa_id, it["id"], comp, "editado")
+            novo = db().execute(
+                "INSERT INTO checklist_itens(ordem, grupo, descricao, empresa_id, desde, origem_id) "
+                "VALUES(?,?,?,?,?,?)", (it["ordem"], it["grupo"], desc, empresa_id, comp, it["id"])).lastrowid
+            mover_marcacoes(it["id"], novo, comp, empresa_id)
+        log("Editou item do checklist da empresa", empresa_id, comp, f"{it['descricao']} → {desc}{a_partir}")
+        flash(f"Item alterado{a_partir}. Competências anteriores não mudam.", "ok")
+    elif acao == "remover":
+        if it["empresa_id"]:
+            encerrar_item(it, comp)
         else:
-            db().execute("INSERT OR IGNORE INTO empresa_item_oculto(empresa_id, item_id, usuario_id, criado_em) "
-                         "VALUES(?,?,?,?)", (empresa_id, iid, g.user["id"], agora()))
-        log("Removeu item do checklist da empresa", empresa_id, comp, it["descricao"])
-        flash(f"Item removido do checklist desta empresa: {it['descricao']}", "ok")
+            ocultar_item(empresa_id, it["id"], comp)
+        log("Removeu item do checklist da empresa", empresa_id, comp, it["descricao"] + a_partir)
+        flash(f"Item removido do checklist desta empresa{a_partir}: {it['descricao']}", "ok")
     elif acao == "restaurar":
+        ocultos = db().execute(f"SELECT * FROM empresa_item_oculto o WHERE empresa_id=:e AND item_id=:i "
+                               f"AND tipo='removido' AND {vigente('o', ':c')}",
+                               {"e": empresa_id, "i": iid, "c": comp}).fetchall()
+        for o in ocultos:
+            if o["desde"] and o["desde"] >= comp:
+                db().execute("DELETE FROM empresa_item_oculto WHERE id=?", (o["id"],))
+            else:
+                db().execute("UPDATE empresa_item_oculto SET ate=? WHERE id=?", (comp, o["id"]))
         it = db().execute("SELECT * FROM checklist_itens WHERE id=?", (iid,)).fetchone()
-        if it and db().execute("DELETE FROM empresa_item_oculto WHERE empresa_id=? AND item_id=?",
-                               (empresa_id, iid)).rowcount:
-            log("Restaurou item do checklist da empresa", empresa_id, comp, it["descricao"])
-            flash(f"Item restaurado: {it['descricao']}", "ok")
+        if ocultos and it:
+            log("Restaurou item do checklist da empresa", empresa_id, comp, it["descricao"] + a_partir)
+            flash(f"Item restaurado{a_partir}: {it['descricao']}", "ok")
     db().commit()
     return redirect(url_for("tarefa", empresa_id=empresa_id))
 
 
-@app.route("/lote", methods=["POST"])
+# --------------------------------------------------------------------------
+# Pedidos de reabertura
+# --------------------------------------------------------------------------
+def pedidos_para_mim():
+    return db().execute(
+        "SELECT p.*, us.nome AS solicitante, e.nome AS empresa, e.codigo FROM pedidos_reabertura p "
+        "LEFT JOIN usuarios us ON us.id=p.solicitante_id LEFT JOIN empresas e ON e.id=p.empresa_id "
+        "WHERE p.status='pendente' AND p.destinatario_id=? ORDER BY p.id", (g.user["id"],)).fetchall()
+
+
+def resolver_pedidos_da_tarefa(t, status, resposta):
+    db().execute("UPDATE pedidos_reabertura SET status=?, resposta=?, resolvido_em=?, resolvido_por=? "
+                 "WHERE tarefa_id=? AND status='pendente'", (status, resposta, agora(), g.user["id"], t["id"]))
+
+
+@app.route("/empresa/<int:empresa_id>/pedir-reabertura", methods=["POST"])
 @login_required
+def pedir_reabertura(empresa_id):
+    if not pode_acessar(empresa_id):
+        abort(403)
+    comp = comp_atual()
+    t = get_tarefa(empresa_id, comp)
+    dest = request.form.get("destinatario_id", "")
+    motivo = request.form.get("motivo", "").strip()
+    validos = {u["id"]: u for u in usuarios_com_permissao("reabrir", exceto=g.user["id"])}
+    d = validos.get(int(dest)) if dest.isdigit() else None
+    if t["status"] != "concluida":
+        flash("Esta empresa não está finalizada.", "erro")
+    elif d is None:
+        flash("Escolha para quem enviar o pedido.", "erro")
+    elif not motivo:
+        flash("Explique o motivo da reabertura.", "erro")
+    elif db().execute("SELECT 1 FROM pedidos_reabertura WHERE tarefa_id=? AND status='pendente'",
+                      (t["id"],)).fetchone():
+        flash("Já existe um pedido de reabertura aguardando resposta para esta empresa.", "erro")
+    else:
+        db().execute("INSERT INTO pedidos_reabertura(tarefa_id, empresa_id, competencia, solicitante_id, "
+                     "destinatario_id, motivo, criado_em) VALUES(?,?,?,?,?,?,?)",
+                     (t["id"], empresa_id, comp, g.user["id"], d["id"], motivo, agora()))
+        log("Pediu reabertura", empresa_id, comp, f"Para {d['nome']}: {motivo}")
+        db().commit()
+        flash(f"Pedido de reabertura enviado para {d['nome']}.", "ok")
+    return redirect(url_for("tarefa", empresa_id=empresa_id))
+
+
+@app.route("/pedidos", methods=["GET", "POST"])
+@perm_required("reabrir")
+def pedidos():
+    if request.method == "POST":
+        pid = request.form.get("pedido_id", "")
+        p = db().execute("SELECT * FROM pedidos_reabertura WHERE id=? AND status='pendente'",
+                         (pid if pid.isdigit() else 0,)).fetchone()
+        acao = request.form.get("acao")
+        resposta = request.form.get("resposta", "").strip()
+        if p is None:
+            flash("Pedido não encontrado ou já respondido.", "erro")
+        elif acao in ("aprovar", "recusar"):
+            t = db().execute("SELECT * FROM tarefas WHERE id=?", (p["tarefa_id"],)).fetchone()
+            sol = db().execute("SELECT nome FROM usuarios WHERE id=?", (p["solicitante_id"],)).fetchone()
+            nome_sol = sol["nome"] if sol else "?"
+            if acao == "aprovar":
+                reabrir(t, f"Pedido de {nome_sol}: {p['motivo']}" + (f" | Resposta: {resposta}" if resposta else ""))
+                resolver_pedidos_da_tarefa(t, "aprovado", resposta)
+                flash("Pedido aprovado e empresa reaberta.", "ok")
+            else:
+                db().execute("UPDATE pedidos_reabertura SET status='recusado', resposta=?, resolvido_em=?, "
+                             "resolvido_por=? WHERE id=?", (resposta, agora(), g.user["id"], p["id"]))
+                log("Recusou reabertura", p["empresa_id"], p["competencia"],
+                    f"Pedido de {nome_sol}" + (f": {resposta}" if resposta else ""))
+                flash("Pedido recusado.", "ok")
+            db().commit()
+        return redirect(url_for("pedidos"))
+    base = ("SELECT p.*, us.nome AS solicitante, ud.nome AS destinatario, ur.nome AS resolvido_por_nome, "
+            "e.nome AS empresa, e.codigo FROM pedidos_reabertura p "
+            "LEFT JOIN usuarios us ON us.id=p.solicitante_id LEFT JOIN usuarios ud ON ud.id=p.destinatario_id "
+            "LEFT JOIN usuarios ur ON ur.id=p.resolvido_por LEFT JOIN empresas e ON e.id=p.empresa_id ")
+    pendentes = db().execute(base + "WHERE p.status='pendente' ORDER BY (p.destinatario_id=?) DESC, p.id",
+                             (g.user["id"],)).fetchall()
+    resolvidos = db().execute(base + "WHERE p.status<>'pendente' ORDER BY p.id DESC LIMIT 100").fetchall()
+    return render_template("pedidos.html", pendentes=pendentes, resolvidos=resolvidos, STATUS_PEDIDO=STATUS_PEDIDO)
+
+
+@app.route("/lote", methods=["POST"])
+@perm_required("lote")
 def lote():
     comp = comp_atual()
     ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()]
@@ -776,8 +1040,9 @@ def lote():
             if t["status"] == "concluida":
                 ignorados += 1
                 continue
-            itens = [it for it in itens_empresa(t["empresa_id"]) if item_id == "todos" or str(it["id"]) == item_id]
-            if not itens:  # item removido do checklist desta empresa
+            itens = [it for it in itens_empresa(t["empresa_id"], comp)
+                     if item_id == "todos" or str(it["id"]) == item_id]
+            if not itens:  # item removido/alterado no checklist desta empresa
                 ignorados += 1
                 continue
             mud = [it for it in itens if marcar_item(t, it, st)]
@@ -794,10 +1059,12 @@ def lote():
                 feitos += 1
             elif res == "pendente":
                 ignorados += 1
-    elif acao == "reabrir":
+    elif acao == "reabrir" and pode("reabrir"):
         for t in tarefas:
-            feitos += reabrir(t, "Reabertura em lote")
-    elif acao in ("atribuir", "desatribuir") and is_sup():
+            if reabrir(t, "Reabertura em lote"):
+                resolver_pedidos_da_tarefa(t, "aprovado", "Reaberta em lote")
+                feitos += 1
+    elif acao in ("atribuir", "desatribuir") and pode("usuarios"):
         uid = request.form.get("usuario_id", "")
         u = db().execute("SELECT * FROM usuarios WHERE id=?", (uid if uid.isdigit() else 0,)).fetchone()
         if not u:
@@ -813,7 +1080,7 @@ def lote():
                 feitos += 1
                 log("Atribuiu responsável" if acao == "atribuir" else "Removeu responsável", i, None, u["nome"])
     else:
-        flash("Escolha a ação em lote.", "erro")
+        flash("Escolha a ação em lote (ou você não tem permissão para ela).", "erro")
         return redirect(voltar)
     db().commit()
     msg = f"Ação em lote aplicada em {feitos} empresa(s)."
@@ -827,7 +1094,7 @@ def lote():
 # Supervisor: logs
 # --------------------------------------------------------------------------
 @app.route("/logs")
-@supervisor_required
+@perm_required("ver_logs")
 def logs():
     f = {k: request.args.get(k, "").strip() for k in ("usuario", "empresa", "acao", "de", "ate", "competencia")}
     sql = ("SELECT l.*, u.nome AS usuario, e.nome AS empresa, e.codigo FROM logs l "
@@ -870,79 +1137,126 @@ def csv_response(nome, cab, linhas):
     w.writerow(cab)
     for l in linhas:
         w.writerow(["" if v is None else v for v in l])
-    return Response("﻿" + buf.getvalue(), mimetype="text/csv",
+    return Response("\ufeff" + buf.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": f"attachment; filename={nome}"})
 
 
 # --------------------------------------------------------------------------
 # Supervisor: cadastros
 # --------------------------------------------------------------------------
+def perfis_permitidos():
+    """Administrador cria qualquer perfil; quem tem a permissão 'usuarios' cria supervisores e usuários."""
+    return list(PERFIS) if is_admin() else ["supervisor", "usuario"]
+
+
+def gravar_permissoes(uid, perms):
+    db().execute("DELETE FROM usuario_permissao WHERE usuario_id=?", (uid,))
+    for p in perms:
+        db().execute("INSERT OR IGNORE INTO usuario_permissao VALUES(?,?)", (uid, p))
+
+
 @app.route("/admin/usuarios", methods=["GET", "POST"])
-@supervisor_required
+@perm_required("usuarios")
 def admin_usuarios():
     if request.method == "POST":
         nome = request.form.get("nome", "").strip()
         lg = request.form.get("login", "").strip()
         senha = request.form.get("senha", "")
-        perfil = "supervisor" if request.form.get("perfil") == "supervisor" else "usuario"
+        perfil = request.form.get("perfil", "usuario")
+        if perfil not in perfis_permitidos():
+            perfil = "usuario"
         if not nome or not lg or len(senha) < 4:
             flash("Preencha nome, login e uma senha inicial de pelo menos 4 caracteres.", "erro")
         elif db().execute("SELECT 1 FROM usuarios WHERE login=?", (lg,)).fetchone():
             flash("Já existe um usuário com esse login.", "erro")
         else:
-            db().execute("INSERT INTO usuarios(nome, login, senha_hash, perfil, trocar_senha, criado_em) "
-                         "VALUES(?,?,?,?,1,?)", (nome, lg, generate_password_hash(senha), perfil, agora()))
-            log("Criou usuário", detalhe=f"{nome} ({lg}) - {perfil}")
+            uid = db().execute("INSERT INTO usuarios(nome, login, senha_hash, perfil, trocar_senha, criado_em) "
+                               "VALUES(?,?,?,?,1,?)", (nome, lg, generate_password_hash(senha), perfil,
+                                                       agora())).lastrowid
+            gravar_permissoes(uid, PERM_PADRAO.get(perfil, []))
+            log("Criou usuário", detalhe=f"{nome} ({lg}) - {PERFIS[perfil]}")
             db().commit()
-            flash(f"Usuário {nome} criado. Ele deverá trocar a senha no primeiro acesso.", "ok")
+            flash(f"Usuário {nome} criado com as permissões padrão de {PERFIS[perfil]}. "
+                  "Ele deverá trocar a senha no primeiro acesso.", "ok")
         return redirect(url_for("admin_usuarios"))
     rows = db().execute(
         "SELECT u.*, (SELECT COUNT(*) FROM usuario_empresa ue JOIN empresas e ON e.id=ue.empresa_id AND e.ativa=1 "
-        "WHERE ue.usuario_id=u.id) AS n_empresas FROM usuarios u ORDER BY u.ativo DESC, u.nome").fetchall()
-    return render_template("admin_usuarios.html", rows=rows)
+        "WHERE ue.usuario_id=u.id) AS n_empresas, (SELECT GROUP_CONCAT(permissao, ',') FROM usuario_permissao p "
+        "WHERE p.usuario_id=u.id) AS perms FROM usuarios u ORDER BY u.ativo DESC, u.nome").fetchall()
+    return render_template("admin_usuarios.html", rows=rows, perfis=perfis_permitidos(),
+                           NOMES_PERM=dict(PERMISSOES))
 
 
 @app.route("/admin/usuarios/<int:uid>", methods=["GET", "POST"])
-@supervisor_required
+@perm_required("usuarios")
 def admin_usuario(uid):
     u = db().execute("SELECT * FROM usuarios WHERE id=?", (uid,)).fetchone()
     if u is None:
         abort(404)
+    if u["perfil"] == "admin" and not is_admin():
+        abort(403)
     if request.method == "POST":
         nome = request.form.get("nome", "").strip() or u["nome"]
-        perfil = "supervisor" if request.form.get("perfil") == "supervisor" else "usuario"
+        perfil = request.form.get("perfil", u["perfil"])
+        if perfil not in perfis_permitidos():
+            perfil = u["perfil"]
         ativo = 1 if request.form.get("ativo") else 0
-        if uid == g.user["id"] and (perfil != "supervisor" or not ativo):
-            flash("Você não pode remover seu próprio perfil de supervisor nem se desativar.", "erro")
+        if uid == g.user["id"] and (perfil != u["perfil"] or not ativo):
+            flash("Você não pode mudar o seu próprio perfil nem se desativar.", "erro")
+            return redirect(url_for("admin_usuario", uid=uid))
+        if u["perfil"] == "admin" and (perfil != "admin" or not ativo) and db().execute(
+                "SELECT COUNT(*) FROM usuarios WHERE perfil='admin' AND ativo=1").fetchone()[0] <= 1:
+            flash("É preciso ter pelo menos um Administrador ativo.", "erro")
+            return redirect(url_for("admin_usuario", uid=uid))
+        senha = request.form.get("senha", "")
+        if senha and len(senha) < 4:
+            flash("Senha muito curta (mínimo 4).", "erro")
             return redirect(url_for("admin_usuario", uid=uid))
         db().execute("UPDATE usuarios SET nome=?, perfil=?, ativo=? WHERE id=?", (nome, perfil, ativo, uid))
-        senha = request.form.get("senha", "")
         if senha:
-            if len(senha) < 4:
-                flash("Senha muito curta (mínimo 4).", "erro")
-                return redirect(url_for("admin_usuario", uid=uid))
             db().execute("UPDATE usuarios SET senha_hash=?, trocar_senha=1 WHERE id=?",
                          (generate_password_hash(senha), uid))
-        novas = {int(i) for i in request.form.getlist("empresas") if i.isdigit()}
-        antigas = {r[0] for r in db().execute("SELECT empresa_id FROM usuario_empresa WHERE usuario_id=?",
-                                              (uid,)).fetchall()}
-        for e in novas - antigas:
+        detalhe_perm = ""
+        if is_admin() and perfil != "admin":
+            antes = {r[0] for r in db().execute("SELECT permissao FROM usuario_permissao WHERE usuario_id=?",
+                                                (uid,)).fetchall()}
+            if request.form.get("padrao_perfil"):
+                novas = set(PERM_PADRAO.get(perfil, []))
+            else:
+                validas = {p for p, _ in PERMISSOES}
+                novas = {p for p in request.form.getlist("perms") if p in validas}
+            if novas != antes:
+                gravar_permissoes(uid, novas)
+                nomes = dict(PERMISSOES)
+                partes = [f"+{nomes[p]}" for p in sorted(novas - antes)] + [f"-{nomes[p]}" for p in sorted(antes - novas)]
+                detalhe_perm = "; permissões: " + ", ".join(partes)
+        elif perfil != u["perfil"] and not is_admin():
+            gravar_permissoes(uid, PERM_PADRAO.get(perfil, []))
+            detalhe_perm = "; permissões padrão do novo perfil"
+        novas_e = {int(i) for i in request.form.getlist("empresas") if i.isdigit()}
+        antigas_e = {r[0] for r in db().execute("SELECT empresa_id FROM usuario_empresa WHERE usuario_id=?",
+                                                (uid,)).fetchall()}
+        for e in novas_e - antigas_e:
             db().execute("INSERT INTO usuario_empresa(usuario_id, empresa_id) VALUES(?,?)", (uid, e))
-        for e in antigas - novas:
+        for e in antigas_e - novas_e:
             db().execute("DELETE FROM usuario_empresa WHERE usuario_id=? AND empresa_id=?", (uid, e))
-        log("Alterou usuário", detalhe=f"{nome}: perfil={perfil}, ativo={'sim' if ativo else 'não'}, "
-            f"+{len(novas - antigas)} / -{len(antigas - novas)} empresas" + (", senha redefinida" if senha else ""))
+        log("Alterou usuário", detalhe=f"{nome}: perfil={PERFIS[perfil]}, ativo={'sim' if ativo else 'não'}, "
+            f"+{len(novas_e - antigas_e)} / -{len(antigas_e - novas_e)} empresas"
+            + (", senha redefinida" if senha else "") + detalhe_perm)
         db().commit()
         flash("Usuário salvo.", "ok")
         return redirect(url_for("admin_usuario", uid=uid))
     emps = db().execute(
         "SELECT e.*, EXISTS(SELECT 1 FROM usuario_empresa WHERE usuario_id=? AND empresa_id=e.id) AS marcada "
         "FROM empresas e WHERE e.ativa=1 ORDER BY CAST(e.codigo AS INTEGER), e.codigo, e.nome", (uid,)).fetchall()
-    return render_template("admin_usuario.html", u=u, emps=emps)
+    perms_u = {r[0] for r in db().execute("SELECT permissao FROM usuario_permissao WHERE usuario_id=?",
+                                          (uid,)).fetchall()}
+    return render_template("admin_usuario.html", u=u, emps=emps, perms_u=perms_u, PERMISSOES=PERMISSOES,
+                           perfis=perfis_permitidos())
 
 
 @app.route("/admin/empresas", methods=["GET", "POST"])
-@supervisor_required
+@perm_required("empresas")
 def admin_empresas():
     if request.method == "POST":
         acao = request.form.get("acao")
@@ -1044,7 +1358,7 @@ def importar_empresas(texto):
 
 
 @app.route("/admin/empresas/<int:eid>", methods=["GET", "POST"])
-@supervisor_required
+@perm_required("empresas")
 def admin_empresa(eid):
     e = db().execute("SELECT * FROM empresas WHERE id=?", (eid,)).fetchone()
     if e is None:
@@ -1072,12 +1386,15 @@ def admin_empresa(eid):
 
 
 @app.route("/admin/checklist", methods=["GET", "POST"])
-@supervisor_required
+@perm_required("checklist_modelo")
 def admin_checklist():
+    comp = comp_atual()
+    a_partir = f" a partir de {fmt_comp(comp)}"
     if request.method == "POST":
         acao = request.form.get("acao")
         if acao == "salvar":
-            for it in db().execute("SELECT * FROM checklist_itens WHERE empresa_id IS NULL").fetchall():
+            mudou = []
+            for it in itens_modelo(comp):
                 i = it["id"]
                 if f"desc_{i}" not in request.form:
                     continue
@@ -1085,11 +1402,19 @@ def admin_checklist():
                 ordem = request.form.get(f"ordem_{i}", "").strip()
                 ordem = int(ordem) if ordem.lstrip("-").isdigit() else it["ordem"]
                 grupo = request.form.get(f"grupo_{i}", "").strip()
-                ativo = 1 if request.form.get(f"ativo_{i}") else 0
-                db().execute("UPDATE checklist_itens SET descricao=?, ordem=?, grupo=?, ativo=? WHERE id=?",
-                             (desc, ordem, grupo, ativo, i))
-            log("Alterou checklist")
-            flash("Checklist salvo.", "ok")
+                if not request.form.get(f"ativo_{i}"):
+                    encerrar_item(it, comp)
+                    mudou.append(f"removido: {it['descricao']}")
+                    continue
+                if ordem != it["ordem"]:
+                    db().execute("UPDATE checklist_itens SET ordem=? WHERE id=?", (ordem, i))
+                if desc != it["descricao"] or grupo != (it["grupo"] or ""):
+                    nova_versao_item(it, comp, desc, grupo)
+                    mudou.append(f"{it['descricao']} → {desc}" if desc != it["descricao"]
+                                 else f"{desc}: grupo {grupo}")
+            if mudou:
+                log("Alterou modelo do checklist", competencia=comp, detalhe="; ".join(mudou) + a_partir)
+            flash(f"Modelo do checklist salvo{a_partir}. Competências anteriores não mudam.", "ok")
         elif acao == "adicionar":
             prox = db().execute("SELECT COALESCE(MAX(ordem),0) FROM checklist_itens").fetchone()[0]
             n = 0
@@ -1104,20 +1429,18 @@ def admin_checklist():
                 if desc:
                     prox += 10
                     n += 1
-                    db().execute("INSERT INTO checklist_itens(ordem, grupo, descricao) VALUES(?,?,?)",
-                                 (prox, grupo, desc))
+                    db().execute("INSERT INTO checklist_itens(ordem, grupo, descricao, desde) VALUES(?,?,?,?)",
+                                 (prox, grupo, desc, comp))
             if n:
-                log("Adicionou itens ao checklist", detalhe=f"{n} item(ns)")
-            flash(f"{n} item(ns) adicionado(s).", "ok" if n else "erro")
+                log("Adicionou itens ao modelo do checklist", competencia=comp, detalhe=f"{n} item(ns){a_partir}")
+            flash(f"{n} item(ns) adicionado(s){a_partir}.", "ok" if n else "erro")
         db().commit()
         return redirect(url_for("admin_checklist"))
-    itens = db().execute("SELECT * FROM checklist_itens WHERE empresa_id IS NULL "
-                         "ORDER BY ativo DESC, ordem, id").fetchall()
-    return render_template("admin_checklist.html", itens=itens)
+    return render_template("admin_checklist.html", itens=itens_modelo(comp))
 
 
 @app.route("/admin/backup")
-@supervisor_required
+@perm_required("backup")
 def admin_backup():
     tmp = os.path.join(DATA_DIR, f"_backup_tmp_{secrets.token_hex(4)}.db")
     try:

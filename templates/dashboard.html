@@ -18,7 +18,15 @@
 <div class="barra grande" title="{{ r.pct_concluidas }}% concluído"><span style="width: {{ r.pct_concluidas }}%"></span></div>
 {% endmacro %}
 
-{% if user.perfil == 'supervisor' and geral %}
+{% if pedidos %}
+<div class="aviso info">
+  <strong>{{ pedidos|length }} pedido(s) de reabertura aguardando você:</strong>
+  {% for p in pedidos[:5] %}<br>{{ p.solicitante }} pede reabrir <strong>{{ p.empresa }}</strong> ({{ p.competencia|comp }}): {{ p.motivo }}{% endfor %}
+  <br><a href="{{ url_for('pedidos') }}">Responder pedidos</a>
+</div>
+{% endif %}
+
+{% if geral %}
   <h2>Escritório (todas as empresas)</h2>
   {{ cards(geral) }}
   {% if sem_resp %}<p class="aviso erro">{{ sem_resp }} empresa(s) ativa(s) sem responsável. <a href="{{ url_for('admin_empresas', mostrar='sem_resp') }}">Atribuir agora</a></p>{% endif %}
