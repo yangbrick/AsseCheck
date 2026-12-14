@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+AsseCheck.exe
+assecheck.db
+assecheck.db-*
+_backup_tmp_*
+config.json

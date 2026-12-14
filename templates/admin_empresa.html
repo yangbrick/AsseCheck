@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ e.nome }}{% endblock %}
+{% block content %}
+<p class="migalha"><a href="{{ url_for('admin_empresas') }}">← Cadastro de empresas</a></p>
+<h1>{{ e.nome }}</h1>
+<form method="post" class="form-col estreito">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <label>Código<input name="codigo" value="{{ e.codigo or '' }}"></label>
+  <label>Nome / razão social<input name="nome" value="{{ e.nome }}" required></label>
+  <label>CNPJ<input name="cnpj" value="{{ e.cnpj or '' }}"></label>
+  <label>Regime<input name="regime" value="{{ e.regime or '' }}" list="regimes"></label>
+  <label class="check"><input type="checkbox" name="ativa" {{ 'checked' if e.ativa }}> Ativa</label>
+  <fieldset><legend>Responsáveis</legend>
+    {% for u in usuarios %}<label class="check"><input type="checkbox" name="responsaveis" value="{{ u.id }}" {{ 'checked' if u.marcado }}> {{ u.nome }}</label>{% endfor %}
+  </fieldset>
+  <button class="btn primario">Salvar</button>
+</form>
+<datalist id="regimes"><option>Simples Nacional</option><option>Lucro Presumido</option><option>Lucro Real</option><option>MEI</option><option>Imune/Isenta</option></datalist>
+{% endblock %}

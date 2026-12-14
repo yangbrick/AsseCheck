@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{{ u.nome }}{% endblock %}
+{% block content %}
+<p class="migalha"><a href="{{ url_for('admin_usuarios') }}">← Usuários</a></p>
+<h1>{{ u.nome }} <small>{{ u.login }}</small></h1>
+<form method="post">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <div class="form-linha">
+    <label>Nome<input name="nome" value="{{ u.nome }}" required></label>
+    <label>Perfil<select name="perfil">
+      <option value="usuario" {{ 'selected' if u.perfil=='usuario' }}>Usuário</option>
+      <option value="supervisor" {{ 'selected' if u.perfil=='supervisor' }}>Supervisor</option>
+    </select></label>
+    <label>Redefinir senha<input name="senha" placeholder="deixe vazio para manter" minlength="4"></label>
+    <label class="check"><input type="checkbox" name="ativo" {{ 'checked' if u.ativo }}> Ativo</label>
+  </div>
+
+  <h2>Empresas deste usuário <small><span id="n-sel">0</span> de {{ emps|length }} marcada(s)</small></h2>
+  <div class="filtros">
+    <input id="filtro-lista" placeholder="Filtrar lista…">
+    <button type="button" class="btn" onclick="marcarVisiveis(true)">Marcar visíveis</button>
+    <button type="button" class="btn" onclick="marcarVisiveis(false)">Desmarcar visíveis</button>
+  </div>
+  <div class="lista-check">
+    {% for e in emps %}
+      <label class="linha-filtro"><input type="checkbox" class="sel" name="empresas" value="{{ e.id }}" {{ 'checked' if e.marcada }}> {{ e.codigo ~ ' · ' if e.codigo }}{{ e.nome }} {% if e.regime %}<small>({{ e.regime }})</small>{% endif %}</label>
+    {% else %}<p class="vazio">Nenhuma empresa cadastrada. <a href="{{ url_for('admin_empresas') }}">Cadastrar empresas</a></p>
+    {% endfor %}
+  </div>
+  <div class="acoes"><button class="btn primario">Salvar</button></div>
+</form>
+{% endblock %}

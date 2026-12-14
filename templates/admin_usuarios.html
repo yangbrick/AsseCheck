@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Usuários{% endblock %}
+{% block content %}
+<h1>Usuários</h1>
+<table class="tabela">
+  <thead><tr><th>Nome</th><th>Login</th><th>Perfil</th><th class="n">Empresas</th><th>Situação</th><th></th></tr></thead>
+  <tbody>
+  {% for u in rows %}
+    <tr class="{{ 'inativo' if not u.ativo }}">
+      <td>{{ u.nome }}</td><td>{{ u.login }}</td><td>{{ 'Supervisor' if u.perfil=='supervisor' else 'Usuário' }}</td>
+      <td class="n">{{ u.n_empresas }}</td>
+      <td>{{ 'Ativo' if u.ativo else 'Inativo' }}{% if u.trocar_senha %} <small class="tag">troca de senha pendente</small>{% endif %}</td>
+      <td><a href="{{ url_for('admin_usuario', uid=u.id) }}">editar / empresas</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Novo usuário</h2>
+<form method="post" class="form-linha">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <label>Nome<input name="nome" required></label>
+  <label>Login<input name="login" required></label>
+  <label>Senha inicial<input name="senha" required minlength="4"></label>
+  <label>Perfil<select name="perfil"><option value="usuario">Usuário</option><option value="supervisor">Supervisor</option></select></label>
+  <button class="btn primario">Criar</button>
+</form>
+<p><small>O usuário troca a senha no primeiro acesso. Depois de criar, clique em "editar / empresas" para escolher as empresas dele (ou atribua em lote na tela de Empresas).</small></p>
+{% endblock %}

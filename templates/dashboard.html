@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Início{% endblock %}
+{% block content %}
+<h1>Olá, {{ user.nome.split(' ')[0] }} <small>competência {{ comp|comp }}</small></h1>
+
+{% macro cards(r) %}
+<div class="cards">
+  <div class="card destaque">
+    <div class="num">{{ r.pendentes }}</div>
+    <div class="rot">empresas pendentes</div>
+    <div class="pct">{{ r.pct_pendentes|string|replace('.', ',') }}% do total de {{ r.total }}</div>
+  </div>
+  <div class="card"><div class="num">{{ r.concluidas }}</div><div class="rot">concluídas</div><div class="pct">{{ r.pct_concluidas|string|replace('.', ',') }}%</div></div>
+  <div class="card"><div class="num">{{ r.andamento }}</div><div class="rot">em andamento</div></div>
+  <div class="card"><div class="num">{{ r.nao_iniciadas }}</div><div class="rot">não iniciadas</div></div>
+  <div class="card"><div class="num pequeno">{{ r.tempo_medio or '—' }}</div><div class="rot">tempo médio por empresa</div></div>
+</div>
+<div class="barra grande" title="{{ r.pct_concluidas }}% concluído"><span style="width: {{ r.pct_concluidas }}%"></span></div>
+{% endmacro %}
+
+{% if user.perfil == 'supervisor' and geral %}
+  <h2>Escritório (todas as empresas)</h2>
+  {{ cards(geral) }}
+  {% if sem_resp %}<p class="aviso erro">{{ sem_resp }} empresa(s) ativa(s) sem responsável. <a href="{{ url_for('admin_empresas', mostrar='sem_resp') }}">Atribuir agora</a></p>{% endif %}
+
+  <h2>Andamento por usuário</h2>
+  <table class="tabela">
+    <thead><tr><th>Usuário</th><th class="n">Empresas</th><th class="n">Concluídas</th><th class="n">Pendentes</th><th class="n">% pendente</th><th>Progresso</th><th>Tempo médio</th><th></th></tr></thead>
+    <tbody>
+    {% for u, ru in por_usuario %}
+      <tr>
+        <td>{{ u.nome }}</td><td class="n">{{ ru.total }}</td><td class="n">{{ ru.concluidas }}</td><td class="n">{{ ru.pendentes }}</td>
+        <td class="n">{{ ru.pct_pendentes|string|replace('.', ',') }}%</td>
+        <td><div class="barra"><span style="width: {{ ru.pct_concluidas }}%"></span></div></td>
+        <td>{{ ru.tempo_medio or '—' }}</td>
+        <td><a href="{{ url_for('empresas', usuario=u.id) }}">ver empresas</a> · <a href="{{ url_for('logs', usuario=u.id) }}">logs</a></td>
+      </tr>
+    {% else %}<tr><td colspan="8" class="vazio">Nenhum usuário cadastrado. <a href="{{ url_for('admin_usuarios') }}">Cadastrar</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>Atividade recente <small><a href="{{ url_for('logs') }}">ver todos os logs</a></small></h2>
+  <table class="tabela compacta">
+    <tbody>
+    {% for l in ultimos_logs %}
+      <tr><td class="data">{{ l.criado_em|dt }}</td><td>{{ l.usuario or '—' }}</td><td>{{ l.acao }}</td><td>{{ l.empresa or '' }}</td><td class="det">{{ l.detalhe or '' }}</td></tr>
+    {% else %}<tr><td class="vazio">Sem atividade ainda.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  {% if r.total %}<h2>Minhas empresas</h2>{{ cards(r) }}{% endif %}
+{% else %}
+  {{ cards(r) }}
+  <h2>Próximas pendentes <small><a href="{{ url_for('empresas', status='pendentes') }}">ver todas</a></small></h2>
+  <table class="tabela">
+    <thead><tr><th>Cód.</th><th>Empresa</th><th>Status</th><th>Checklist</th><th>Tempo</th></tr></thead>
+    <tbody>
+    {% for t in proximas %}
+      <tr class="clicavel" data-href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}">
+        <td>{{ t.codigo or '' }}</td><td><a href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}">{{ t.nome }}</a></td>
+        <td><span class="st {{ t.status }}">{{ STATUS_TAREFA[t.status] }}</span></td>
+        <td>{{ t.feitos }}/{{ n_itens }}</td><td>{{ t|dur }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5" class="vazio">{% if r.total %}Tudo concluído nesta competência. 🎉{% else %}Nenhuma empresa atribuída a você ainda. Fale com o supervisor.{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{% endif %}
+{% endblock %}

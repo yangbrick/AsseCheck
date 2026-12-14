@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}{{ emp.nome }}{% endblock %}
+{% block content %}
+<p class="migalha"><a href="{{ url_for('empresas') }}">← Empresas</a></p>
+<h1>{{ emp.codigo ~ ' · ' if emp.codigo }}{{ emp.nome }} <small>competência {{ comp|comp }}</small></h1>
+<div class="info-tarefa">
+  <span class="st {{ t.status }}">{{ STATUS_TAREFA[t.status] }}</span>
+  {% if emp.cnpj %}<span>CNPJ {{ emp.cnpj }}</span>{% endif %}
+  {% if emp.regime %}<span>{{ emp.regime }}</span>{% endif %}
+  {% if tf and tf.responsaveis %}<span>Responsáveis: {{ tf.responsaveis }}</span>{% endif %}
+  {% if t.iniciado_em %}<span>Início: {{ t.iniciado_em|dt }}{{ ' por ' ~ tf.iniciado_por_nome if tf and tf.iniciado_por_nome }}</span>{% endif %}
+  {% if t.finalizado_em %}<span>Fim: {{ t.finalizado_em|dt }}{{ ' por ' ~ tf.finalizado_por_nome if tf and tf.finalizado_por_nome }}</span>{% endif %}
+  {% if t.iniciado_em %}<span><strong>Tempo: {{ t|dur }}</strong>{{ ' (em andamento)' if t.status != 'concluida' }}</span>{% endif %}
+</div>
+
+{% set fechada = t.status == 'concluida' %}
+<form method="post" id="form-checklist">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  {% if t.status == 'pendente' %}
+  <div class="acoes"><button class="btn primario" name="acao" value="iniciar">▶ Iniciar empresa (começa a contar o tempo)</button>
+    <small>O tempo também começa a contar automaticamente ao marcar o primeiro item.</small></div>
+  {% endif %}
+  <table class="tabela checklist">
+    <thead><tr><th>Item</th><th class="opcoes">Situação</th><th>Observação</th><th>Última alteração</th></tr></thead>
+    <tbody>
+    {% set ns = namespace(grupo=None) %}
+    {% for it in itens %}
+      {% if it.grupo != ns.grupo %}{% set ns.grupo = it.grupo %}<tr class="grupo"><td colspan="4">{{ it.grupo or 'Geral' }}</td></tr>{% endif %}
+      {% set m = marcados.get(it.id) %}
+      {% set st = m.status if m else 'pendente' %}
+      <tr class="item {{ st }}">
+        <td>{{ it.descricao }}</td>
+        <td class="opcoes">
+          {% for k, v in STATUS_ITEM.items() %}
+          <label class="op op-{{ k }}"><input type="radio" name="st_{{ it.id }}" value="{{ k }}" {{ 'checked' if st==k }} {{ 'disabled' if fechada }}> {{ v }}</label>
+          {% endfor %}
+        </td>
+        <td><input name="obs_{{ it.id }}" value="{{ m.obs if m and m.obs else '' }}" {{ 'disabled' if fechada }} class="obs"></td>
+        <td><small>{% if m %}{{ m.usuario or '' }}<br>{{ m.atualizado_em|dt }}{% endif %}</small></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="acoes">
+    {% if fechada %}
+      <input name="motivo" placeholder="Motivo da reabertura (opcional)" class="obs">
+      <button class="btn" name="acao" value="reabrir" onclick="return confirm('Reabrir esta empresa?')">Reabrir</button>
+    {% else %}
+      <button class="btn" name="acao" value="salvar">Salvar</button>
+      <button class="btn" type="button" onclick="marcarRestantes('ok')">Marcar pendentes como Feito</button>
+      <button class="btn primario" name="acao" value="finalizar" onclick="return confirm('Finalizar esta empresa? Será registrado seu usuário, a data e o tempo total.')">✔ Salvar e finalizar</button>
+    {% endif %}
+  </div>
+</form>
+
+<h2>Histórico desta competência</h2>
+<table class="tabela compacta">
+  <tbody>
+  {% for l in hist %}
+    <tr><td class="data">{{ l.criado_em|dt }}</td><td>{{ l.usuario or '—' }}</td><td>{{ l.acao }}</td><td class="det">{{ l.detalhe or '' }}</td></tr>
+  {% else %}<tr><td class="vazio">Sem registros.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

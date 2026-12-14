@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Entrar{% endblock %}
+{% block content %}
+<div class="caixa-login">
+  <h1>AsseCheck</h1>
+  <p class="sub">Fiscalizador com checklist · Assebel Contabilidade</p>
+  <form method="post">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}">
+    <label>Login<input name="login" autofocus required autocomplete="username"></label>
+    <label>Senha<input name="senha" type="password" required autocomplete="current-password"></label>
+    <button class="btn primario largo">Entrar</button>
+  </form>
+</div>
+{% endblock %}

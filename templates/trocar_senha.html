@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Trocar senha{% endblock %}
+{% block content %}
+<div class="caixa-login">
+  <h1>Trocar senha</h1>
+  {% if user.trocar_senha %}<p class="sub">Olá, {{ user.nome }}. Defina uma nova senha para continuar.</p>{% endif %}
+  <form method="post">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}">
+    <label>Senha atual<input name="atual" type="password" required autofocus></label>
+    <label>Nova senha<input name="nova" type="password" required minlength="4"></label>
+    <label>Confirme a nova senha<input name="confirma" type="password" required minlength="4"></label>
+    <button class="btn primario largo">Salvar</button>
+  </form>
+  {% if user.trocar_senha %}
+  <form method="post" action="{{ url_for('logout') }}" class="centro"><input type="hidden" name="_csrf" value="{{ csrf() }}"><button class="link">Sair</button></form>
+  {% else %}
+  <p class="centro"><a href="{{ url_for('dashboard') }}">Voltar</a></p>
+  {% endif %}
+</div>
+{% endblock %}

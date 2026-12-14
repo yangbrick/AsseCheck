@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Aviso{% endblock %}
+{% block content %}
+<div class="caixa-login">
+  <h1>Ops</h1>
+  <p>{{ msg }}</p>
+  <p class="centro"><a href="{{ url_for('dashboard') }}">Voltar ao início</a></p>
+</div>
+{% endblock %}

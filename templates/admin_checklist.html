@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Checklist{% endblock %}
+{% block content %}
+<h1>Modelo do checklist fiscal</h1>
+<p class="aviso info">Este é um checklist <strong>provisório</strong>. Ajuste os itens para ficar igual ao checklist atual do escritório.
+Itens desativados somem das telas mas ficam no histórico. Mudanças valem para todas as competências em aberto.</p>
+<form method="post">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <table class="tabela">
+    <thead><tr><th class="n">Ordem</th><th>Grupo</th><th>Descrição</th><th>Ativo</th></tr></thead>
+    <tbody>
+    {% for it in itens %}
+      <tr class="{{ 'inativo' if not it.ativo }}">
+        <td class="n"><input name="ordem_{{ it.id }}" value="{{ it.ordem }}" size="4"></td>
+        <td><input name="grupo_{{ it.id }}" value="{{ it.grupo or '' }}" size="14"></td>
+        <td><input name="desc_{{ it.id }}" value="{{ it.descricao }}" class="largo"></td>
+        <td><input type="checkbox" name="ativo_{{ it.id }}" {{ 'checked' if it.ativo }}></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="acoes"><button class="btn primario" name="acao" value="salvar">Salvar alterações</button></div>
+</form>
+
+<h2>Adicionar itens</h2>
+<form method="post" class="form-col">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <input type="hidden" name="acao" value="adicionar">
+  <p><small>Um item por linha. Para indicar o grupo, use <code>Grupo;Descrição</code>. Sem ponto e vírgula, usa o grupo abaixo.</small></p>
+  <label>Grupo padrão<input name="grupo"></label>
+  <textarea name="texto" rows="6" placeholder="Obrigações;Transmitir DIRF"></textarea>
+  <button class="btn primario">Adicionar</button>
+</form>
+{% endblock %}
