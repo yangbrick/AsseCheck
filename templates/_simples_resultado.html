@@ -1,0 +1,31 @@
+<div class="rbt-linha">
+  <span>RBT12 usado</span><strong>R$ {{ s.rbt12|brl }}</strong>
+</div>
+<p class="rbt-modo">
+{% if s.modo == 'automatico' %}Calculado pelos 12 fechamentos anteriores.
+{% elif s.modo == 'informado' %}Informado manualmente ({{ s.n_meses }} de 12 meses no sistema).
+{% else %}Proporcional, como empresa em início de atividade{% if s.n_meses %}: média dos {{ s.n_meses }} mês(es) anteriores × 12{% else %}: receita do mês × 12{% endif %}. Informe o RBT12 se a empresa for mais antiga.
+{% endif %}
+</p>
+{% for c in s.calc %}
+<div class="calc-anexo">
+  <div class="calc-tit">Anexo {{ c.anexo }} <small>{{ c.faixa ~ 'ª faixa' if c.faixa else 'acima de 4,8 mi' }}</small></div>
+  <table>
+    <tr><td>Alíquota nominal</td><td>{{ c.aliquota_nominal|pct }}</td></tr>
+    <tr><td>Parcela a deduzir</td><td>R$ {{ c.parcela_deduzir|brl }}</td></tr>
+    <tr><td>Alíquota efetiva</td><td><strong>{{ c.aliquota_efetiva|pct }}</strong></td></tr>
+    {% if emp.exportacao %}<tr><td>Efetiva exportação</td><td>{{ c.aliquota_exportacao|pct }}</td></tr>{% endif %}
+    <tr><td>DAS mercado interno</td><td>R$ {{ c.valor_interno|brl }}</td></tr>
+    {% if emp.exportacao %}<tr><td>DAS exportação</td><td>R$ {{ c.valor_exportacao|brl }}</td></tr>{% endif %}
+  </table>
+</div>
+{% endfor %}
+<div class="rbt-linha total"><span>Receita do mês</span><strong>R$ {{ s.receita_mes|brl }}</strong></div>
+<div class="rbt-linha total"><span>DAS estimado</span><strong>R$ {{ s.total|brl }}</strong></div>
+{% for a in s.avisos %}<p class="aviso-senha">{{ a }}</p>{% endfor %}
+<details class="hist12">
+  <summary>Últimos 12 meses ({{ s.n_meses }}/12)</summary>
+  <table>
+  {% for h in s.historico %}<tr><td>{{ h.comp|comp }}</td><td>{{ ('R$ ' ~ (h.valor|brl)) if h.valor is not none else '—' }}</td></tr>{% endfor %}
+  </table>
+</details>

@@ -20,7 +20,9 @@ from flask import (Flask, Response, abort, flash, g, redirect, render_template,
                    request, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-VERSION = "1.4.0"
+import simples
+
+VERSION = "1.5.0"
 
 
 # --------------------------------------------------------------------------
@@ -201,6 +203,24 @@ def init_db():
     for col in ("desde TEXT", "ate TEXT", "origem_id INTEGER"):
         if col.split()[0] not in cols:
             con.execute(f"ALTER TABLE checklist_itens ADD COLUMN {col}")
+    # v1.5: Simples Nacional (anexos, exportação, faturamento, RBT12) e exclusão de usuários
+    def add_cols(tabela, defs):
+        tem = [r[1] for r in con.execute(f"PRAGMA table_info({tabela})").fetchall()]
+        for d in defs:
+            if d.split()[0] not in tem:
+                con.execute(f"ALTER TABLE {tabela} ADD COLUMN {d}")
+    add_cols("empresas", ["anexos TEXT", "exportacao INTEGER NOT NULL DEFAULT 0"])
+    add_cols("tarefas", ["rbt12_informado REAL"])
+    add_cols("usuarios", ["apagado INTEGER NOT NULL DEFAULT 0"])
+    con.executescript("""
+        CREATE TABLE IF NOT EXISTS faturamento(
+          tarefa_id INTEGER NOT NULL REFERENCES tarefas(id) ON DELETE CASCADE,
+          anexo TEXT NOT NULL,
+          receita_interna REAL NOT NULL DEFAULT 0,
+          receita_exportacao REAL NOT NULL DEFAULT 0,
+          usuario_id INTEGER, atualizado_em TEXT,
+          PRIMARY KEY(tarefa_id, anexo));
+        CREATE TABLE IF NOT EXISTS logs_exportados_ids(log_id INTEGER PRIMARY KEY);""")
     ocols = [r[1] for r in con.execute("PRAGMA table_info(empresa_item_oculto)").fetchall()]
     if "desde" not in ocols:
         con.executescript("""
@@ -398,7 +418,18 @@ def is_admin():
 
 def pode(perm):
     """Administrador pode tudo; os demais conforme as permissões dadas pelo administrador."""
-    return is_admin() or perm in g.get("perms", set())
+    if is_admin():
+        return True
+    if perm == "ver_logs" and log_so_admin():
+        return False
+    return perm in g.get("perms", set())
+
+
+def log_so_admin():
+    if "log_so_admin" not in g:
+        r = db().execute("SELECT valor FROM config WHERE chave='log_so_admin'").fetchone()
+        g.log_so_admin = bool(r and r[0] == "1")
+    return g.log_so_admin
 
 
 def perm_required(perm):
@@ -815,7 +846,8 @@ def tarefa(empresa_id):
         "FROM pedidos_reabertura p LEFT JOIN usuarios us ON us.id=p.solicitante_id "
         "LEFT JOIN usuarios ud ON ud.id=p.destinatario_id LEFT JOIN usuarios ur ON ur.id=p.resolvido_por "
         "WHERE p.tarefa_id=? ORDER BY p.id DESC", (t["id"],)).fetchall()
-    return render_template("tarefa.html", emp=emp, t=t, tf=t_full[0] if t_full else None, itens=itens,
+    painel = painel_simples(emp, t) if anexos_de(emp) else None
+    return render_template("tarefa.html", emp=emp, t=t, tf=t_full[0] if t_full else None, itens=itens, s=painel,
                            marcados=marcados, hist=hist, removidos=removidos, grupos=grupos, pedidos=pedidos,
                            aprovadores=usuarios_com_permissao("reabrir", exceto=g.user["id"]),
                            pedido_aberto=any(p["status"] == "pendente" for p in pedidos))
@@ -849,6 +881,133 @@ def marcar(empresa_id):
     tf = consulta_tarefas(comp, ids=[empresa_id])[0]
     return {"ok": True, "iniciou": iniciou, "usuario": g.user["nome"], "quando": f_dt(agora()),
             "feitos": tf["feitos"], "n_itens": tf["n_itens"]}
+
+
+# --------------------------------------------------------------------------
+# Simples Nacional: faturamento, RBT12 e alíquota
+# --------------------------------------------------------------------------
+def anexos_de(e):
+    return [a for a in (e["anexos"] or "").split(",") if a in simples.ANEXOS]
+
+
+def anexos_do_form():
+    return ",".join(a for a in simples.ANEXOS if a in request.form.getlist("anexos"))
+
+
+def comp_mais(c, n):
+    a, m = int(c[:4]), int(c[5:7]) + n
+    while m < 1:
+        a, m = a - 1, m + 12
+    while m > 12:
+        a, m = a + 1, m - 12
+    return f"{a:04d}-{m:02d}"
+
+
+def num_br(s):
+    """'1.234,56' / '1234.56' / 'R$ 1.234' -> float; vazio -> None."""
+    s = (s or "").replace("R$", "").replace(" ", "").strip()
+    if not s:
+        return None
+    if "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    elif s.count(".") > 1:
+        s = s.replace(".", "")
+    v = float(s)
+    if v < 0 or v > 1e12:
+        raise ValueError
+    return round(v, 2)
+
+
+@app.template_filter("brl")
+def f_brl(v):
+    if v is None:
+        return ""
+    s = f"{v:,.2f}"
+    return s.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+@app.template_filter("pct")
+def f_pct(v):
+    return "" if v is None else f"{v:.4f}".replace(".", ",") + "%"
+
+
+def painel_simples(emp, t):
+    """Dados do balão lateral: faturamento do mês, RBT12 (automático, informado ou proporcional) e DAS."""
+    anexos = anexos_de(emp)
+    comp = t["competencia"]
+    fat = {r["anexo"]: r for r in db().execute("SELECT * FROM faturamento WHERE tarefa_id=?", (t["id"],))}
+    receita_mes = sum((r["receita_interna"] or 0) + (r["receita_exportacao"] or 0) for r in fat.values())
+    meses = [comp_mais(comp, -i) for i in range(12, 0, -1)]
+    tot = {r[0]: r[1] for r in db().execute(
+        "SELECT t.competencia, SUM(COALESCE(f.receita_interna,0)+COALESCE(f.receita_exportacao,0)) "
+        "FROM tarefas t JOIN faturamento f ON f.tarefa_id=t.id WHERE t.empresa_id=? AND t.competencia>=? "
+        "AND t.competencia<? GROUP BY t.competencia", (emp["id"], meses[0], comp))}
+    historico = [{"comp": m, "valor": tot.get(m)} for m in meses]
+    n_meses = sum(1 for h in historico if h["valor"] is not None)
+    if n_meses == 12:
+        modo, rbt12 = "automatico", round(sum(tot.values()), 2)
+    elif t["rbt12_informado"] is not None:
+        modo, rbt12 = "informado", t["rbt12_informado"]
+    else:
+        modo = "proporcional"
+        rbt12 = round(simples.rbt12_proporcional([h["valor"] for h in historico if h["valor"] is not None],
+                                                 receita_mes), 2)
+    calc = []
+    for a in anexos:
+        r = fat.get(a)
+        interna = (r["receita_interna"] if r else 0) or 0
+        exp = (r["receita_exportacao"] if r else 0) or 0
+        c = simples.calcular(a, rbt12, interna, exp if emp["exportacao"] else 0)
+        c.update(nome=simples.ANEXOS[a], interna=r["receita_interna"] if r else None,
+                 exportacao_valor=r["receita_exportacao"] if r else None)
+        calc.append(c)
+    return {"anexos": anexos, "calc": calc, "rbt12": rbt12, "modo": modo, "n_meses": n_meses,
+            "historico": historico, "receita_mes": receita_mes, "total": round(sum(c["total"] for c in calc), 2),
+            "avisos": simples.avisos(rbt12), "rbt12_informado": t["rbt12_informado"]}
+
+
+@app.route("/empresa/<int:empresa_id>/faturamento", methods=["POST"])
+@login_required
+def faturamento(empresa_id):
+    """Salvamento automático do faturamento/RBT12 (balão do Simples Nacional)."""
+    emp = db().execute("SELECT * FROM empresas WHERE id=?", (empresa_id,)).fetchone()
+    if emp is None:
+        abort(404)
+    if not pode_acessar(empresa_id):
+        abort(403)
+    comp = comp_atual()
+    t = get_tarefa(empresa_id, comp)
+    if t["status"] == "concluida":
+        return {"ok": False, "erro": "Empresa já concluída nesta competência. Reabra para alterar."}, 409
+    campo = request.form.get("campo", "")
+    try:
+        valor = num_br(request.form.get("valor", ""))
+    except ValueError:
+        return {"ok": False, "erro": "Valor inválido. Use por exemplo 12.345,67"}, 400
+    if campo == "rbt12":
+        if t["rbt12_informado"] != valor:
+            db().execute("UPDATE tarefas SET rbt12_informado=? WHERE id=?", (valor, t["id"]))
+            log("Informou RBT12", empresa_id, comp, "removido" if valor is None else f"R$ {f_brl(valor)}")
+    else:
+        tipo, _, anexo = campo.partition("_")
+        if tipo not in ("interna", "exportacao") or anexo not in anexos_de(emp):
+            return {"ok": False, "erro": "Campo inválido. Recarregue a página."}, 400
+        col = "receita_interna" if tipo == "interna" else "receita_exportacao"
+        atual = db().execute(f"SELECT {col} FROM faturamento WHERE tarefa_id=? AND anexo=?",
+                             (t["id"], anexo)).fetchone()
+        if atual is None or atual[0] != valor:
+            db().execute(
+                f"INSERT INTO faturamento(tarefa_id, anexo, {col}, usuario_id, atualizado_em) VALUES(?,?,?,?,?) "
+                f"ON CONFLICT(tarefa_id, anexo) DO UPDATE SET {col}=excluded.{col}, "
+                "usuario_id=excluded.usuario_id, atualizado_em=excluded.atualizado_em",
+                (t["id"], anexo, valor or 0, g.user["id"], agora()))
+            log("Informou faturamento", empresa_id, comp,
+                f"Anexo {anexo} {'exportação' if tipo == 'exportacao' else 'mercado interno'}: R$ {f_brl(valor or 0)}")
+            iniciar(t)
+    db().commit()
+    t = db().execute("SELECT * FROM tarefas WHERE id=?", (t["id"],)).fetchone()
+    p = painel_simples(emp, t)
+    return {"ok": True, "html": render_template("_simples_resultado.html", s=p, emp=emp, t=t)}
 
 
 @app.route("/empresa/<int:empresa_id>/itens", methods=["POST"])
@@ -1091,12 +1250,9 @@ def lote():
 
 
 # --------------------------------------------------------------------------
-# Supervisor: logs
+# Logs
 # --------------------------------------------------------------------------
-@app.route("/logs")
-@perm_required("ver_logs")
-def logs():
-    f = {k: request.args.get(k, "").strip() for k in ("usuario", "empresa", "acao", "de", "ate", "competencia")}
+def consulta_logs(f):
     sql = ("SELECT l.*, u.nome AS usuario, e.nome AS empresa, e.codigo FROM logs l "
            "LEFT JOIN usuarios u ON u.id=l.usuario_id LEFT JOIN empresas e ON e.id=l.empresa_id WHERE 1=1")
     args = []
@@ -1118,21 +1274,7 @@ def logs():
     if f["competencia"]:
         sql += " AND l.competencia=?"
         args.append(f["competencia"])
-    sql += " ORDER BY l.id DESC"
-    if request.args.get("csv"):
-        rows = db().execute(sql, args).fetchall()
-        return csv_response("logs.csv", ["Data/hora", "Usuário", "Ação", "Código", "Empresa", "Competência",
-                                         "Detalhe", "IP"],
-                            [[f_dt(r["criado_em"]), r["usuario"], r["acao"], r["codigo"], r["empresa"],
-                              fmt_comp(r["competencia"]), r["detalhe"], r["ip"]] for r in rows])
-    rows = db().execute(sql + " LIMIT 1000", args).fetchall()
-    usuarios = db().execute("SELECT * FROM usuarios ORDER BY nome").fetchall()
-    acoes = [r[0] for r in db().execute("SELECT DISTINCT acao FROM logs ORDER BY acao").fetchall()]
-    exportado_ate = int(get_config("log_exportado_ate", "0") or 0)
-    n_apagaveis = db().execute("SELECT COUNT(*) FROM logs WHERE id<=?", (exportado_ate,)).fetchone()[0]
-    return render_template("logs.html", rows=rows, f=f, usuarios=usuarios, acoes=acoes, n_apagaveis=n_apagaveis,
-                           exportado_arquivo=get_config("log_exportado_arquivo", ""),
-                           exportado_em=get_config("log_exportado_em", ""))
+    return sql, args
 
 
 def get_config(chave, padrao=None):
@@ -1145,14 +1287,8 @@ def set_config(chave, valor):
                  (chave, str(valor)))
 
 
-@app.route("/logs/exportar-txt")
-@admin_required
-def logs_exportar_txt():
-    rows = db().execute(
-        "SELECT l.*, u.nome AS usuario, e.nome AS empresa, e.codigo FROM logs l "
-        "LEFT JOIN usuarios u ON u.id=l.usuario_id LEFT JOIN empresas e ON e.id=l.empresa_id ORDER BY l.id").fetchall()
-    ate_id = rows[-1]["id"] if rows else 0
-    linhas = [f"ASSECHECK - EXPORTAÇÃO DO LOG",
+def texto_log(rows):
+    linhas = ["ASSECHECK - EXPORTAÇÃO DO LOG",
               f"Exportado em {datetime.now().strftime('%d/%m/%Y %H:%M:%S')} por {g.user['nome']}",
               f"{len(rows)} registro(s)", "=" * 100]
     for r in rows:
@@ -1167,34 +1303,81 @@ def logs_exportar_txt():
         if r["ip"]:
             partes.append(f"IP {r['ip']}")
         linhas.append(" | ".join(partes))
-    texto = "\r\n".join(linhas) + "\r\n"
-    nome = f"log_assecheck_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
-    pasta = os.path.join(DATA_DIR, "logs_exportados")
-    os.makedirs(pasta, exist_ok=True)
-    with open(os.path.join(pasta, nome), "w", encoding="utf-8-sig", newline="") as fh:
-        fh.write(texto)
-    set_config("log_exportado_ate", ate_id)
-    set_config("log_exportado_arquivo", nome)
-    set_config("log_exportado_em", agora())
-    log("Exportou log para TXT", detalhe=f"{len(rows)} registro(s) → logs_exportados\\{nome}")
-    db().commit()
-    return Response(texto.encode("utf-8-sig"), mimetype="text/plain; charset=utf-8",
-                    headers={"Content-Disposition": f"attachment; filename={nome}"})
+    return "\r\n".join(linhas) + "\r\n"
+
+
+def csv_log(rows):
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    w.writerow(["Data/hora", "Usuário", "Ação", "Código", "Empresa", "Competência", "Detalhe", "IP"])
+    for r in rows:
+        w.writerow(["" if v is None else v for v in
+                    [r["criado_em"] and (f_dt(r["criado_em"]) + r["criado_em"][-3:]), r["usuario"], r["acao"],
+                     r["codigo"], r["empresa"], fmt_comp(r["competencia"]), r["detalhe"], r["ip"]]])
+    return buf.getvalue()
+
+
+@app.route("/logs")
+@perm_required("ver_logs")
+def logs():
+    f = {k: request.args.get(k, "").strip() for k in ("usuario", "empresa", "acao", "de", "ate", "competencia")}
+    sql, args = consulta_logs(f)
+    formato = request.args.get("exportar") or ("csv" if request.args.get("csv") else "")
+    if formato in ("txt", "csv"):
+        rows = db().execute(sql + " ORDER BY l.id", args).fetchall()
+        ext = formato
+        nome = f"log_assecheck_{datetime.now().strftime('%Y%m%d_%H%M%S')}.{ext}"
+        conteudo = texto_log(rows) if formato == "txt" else csv_log(rows)
+        pasta = os.path.join(DATA_DIR, "logs_exportados")
+        os.makedirs(pasta, exist_ok=True)
+        with open(os.path.join(pasta, nome), "w", encoding="utf-8-sig", newline="") as fh:
+            fh.write(conteudo)
+        if is_admin():  # o que foi exportado pode ser apagado depois
+            db().execute("DELETE FROM logs_exportados_ids")
+            db().executemany("INSERT INTO logs_exportados_ids(log_id) VALUES(?)", [(r["id"],) for r in rows])
+            set_config("log_exportado_arquivo", nome)
+            set_config("log_exportado_em", agora())
+        filtrado = any(f.values())
+        log(f"Exportou log ({formato.upper()})",
+            detalhe=f"{len(rows)} registro(s){' (com filtros)' if filtrado else ''} → logs_exportados\\{nome}")
+        db().commit()
+        mime = "text/plain; charset=utf-8" if formato == "txt" else "text/csv; charset=utf-8"
+        return Response(conteudo.encode("utf-8-sig"), mimetype=mime,
+                        headers={"Content-Disposition": f"attachment; filename={nome}"})
+    rows = db().execute(sql + " ORDER BY l.id DESC LIMIT 1000", args).fetchall()
+    usuarios = db().execute("SELECT * FROM usuarios ORDER BY apagado, nome").fetchall()
+    acoes = [r[0] for r in db().execute("SELECT DISTINCT acao FROM logs ORDER BY acao").fetchall()]
+    n_apagaveis = db().execute("SELECT COUNT(*) FROM logs WHERE id IN (SELECT log_id FROM logs_exportados_ids)"
+                               ).fetchone()[0] if is_admin() else 0
+    return render_template("logs.html", rows=rows, f=f, usuarios=usuarios, acoes=acoes, n_apagaveis=n_apagaveis,
+                           exportado_arquivo=get_config("log_exportado_arquivo", ""),
+                           exportado_em=get_config("log_exportado_em", ""), log_so_admin=log_so_admin())
 
 
 @app.route("/logs/apagar", methods=["POST"])
 @admin_required
 def logs_apagar():
-    ate_id = int(get_config("log_exportado_ate", "0") or 0)
-    if not ate_id:
-        flash("Exporte o log para TXT antes de apagar.", "erro")
+    n = db().execute("DELETE FROM logs WHERE id IN (SELECT log_id FROM logs_exportados_ids)").rowcount
+    db().execute("DELETE FROM logs_exportados_ids")
+    if not n:
+        flash("Exporte o log (TXT ou CSV) antes de apagar.", "erro")
         return redirect(url_for("logs"))
-    n = db().execute("DELETE FROM logs WHERE id<=?", (ate_id,)).rowcount
     arq = get_config("log_exportado_arquivo", "")
-    set_config("log_exportado_ate", 0)
     log("Apagou o log", detalhe=f"{n} registro(s) apagado(s), exportados antes em logs_exportados\\{arq}")
     db().commit()
     flash(f"{n} registro(s) apagado(s). A cópia está em logs_exportados\\{arq}.", "ok")
+    return redirect(url_for("logs"))
+
+
+@app.route("/logs/config", methods=["POST"])
+@admin_required
+def logs_config():
+    so_admin = "1" if request.form.get("log_so_admin") else "0"
+    set_config("log_so_admin", so_admin)
+    log("Alterou acesso ao log", detalhe="Somente administradores" if so_admin == "1" else
+        "Usuários com a permissão 'Ver logs'")
+    db().commit()
+    flash("Acesso ao log atualizado.", "ok")
     return redirect(url_for("logs"))
 
 
@@ -1249,7 +1432,7 @@ def admin_usuarios():
     rows = db().execute(
         "SELECT u.*, (SELECT COUNT(*) FROM usuario_empresa ue JOIN empresas e ON e.id=ue.empresa_id AND e.ativa=1 "
         "WHERE ue.usuario_id=u.id) AS n_empresas, (SELECT GROUP_CONCAT(permissao, ',') FROM usuario_permissao p "
-        "WHERE p.usuario_id=u.id) AS perms FROM usuarios u ORDER BY u.ativo DESC, u.nome").fetchall()
+        "WHERE p.usuario_id=u.id) AS perms FROM usuarios u WHERE u.apagado=0 ORDER BY u.ativo DESC, u.nome").fetchall()
     return render_template("admin_usuarios.html", rows=rows, perfis=perfis_permitidos(),
                            NOMES_PERM=dict(PERMISSOES))
 
@@ -1257,7 +1440,7 @@ def admin_usuarios():
 @app.route("/admin/usuarios/<int:uid>", methods=["GET", "POST"])
 @perm_required("usuarios")
 def admin_usuario(uid):
-    u = db().execute("SELECT * FROM usuarios WHERE id=?", (uid,)).fetchone()
+    u = db().execute("SELECT * FROM usuarios WHERE id=? AND apagado=0", (uid,)).fetchone()
     if u is None:
         abort(404)
     if u["perfil"] == "admin" and not is_admin():
@@ -1322,6 +1505,34 @@ def admin_usuario(uid):
                            perfis=perfis_permitidos())
 
 
+@app.route("/admin/usuarios/<int:uid>/apagar", methods=["POST"])
+@perm_required("usuarios")
+def admin_usuario_apagar(uid):
+    u = db().execute("SELECT * FROM usuarios WHERE id=? AND apagado=0", (uid,)).fetchone()
+    if u is None:
+        abort(404)
+    if u["perfil"] == "admin" and not is_admin():
+        abort(403)
+    if uid == g.user["id"]:
+        flash("Você não pode apagar o seu próprio usuário.", "erro")
+        return redirect(url_for("admin_usuario", uid=uid))
+    if u["perfil"] == "admin" and db().execute(
+            "SELECT COUNT(*) FROM usuarios WHERE perfil='admin' AND ativo=1 AND apagado=0 AND id<>?",
+            (uid,)).fetchone()[0] == 0:
+        flash("É preciso ter pelo menos um Administrador ativo.", "erro")
+        return redirect(url_for("admin_usuario", uid=uid))
+    # Exclusão lógica: o histórico (logs, tarefas finalizadas) continua mostrando o nome.
+    db().execute("UPDATE usuarios SET apagado=1, ativo=0, login=? WHERE id=?",
+                 (f"{u['login']}~apagado{uid}", uid))
+    db().execute("DELETE FROM usuario_empresa WHERE usuario_id=?", (uid,))
+    db().execute("DELETE FROM usuario_permissao WHERE usuario_id=?", (uid,))
+    db().execute("UPDATE pedidos_reabertura SET status='recusado', resolvido_em=?, resposta='Destinatário apagado; peça a outra pessoa.' WHERE destinatario_id=? AND status='pendente'", (agora(), uid))
+    log("Apagou usuário", detalhe=f"{u['nome']} ({u['login']}) - {PERFIS[u['perfil']]}")
+    db().commit()
+    flash(f"Usuário {u['nome']} apagado. O histórico dele continua nos logs.", "ok")
+    return redirect(url_for("admin_usuarios"))
+
+
 @app.route("/admin/empresas", methods=["GET", "POST"])
 @perm_required("empresas")
 def admin_empresas():
@@ -1332,10 +1543,11 @@ def admin_empresas():
             if not nome:
                 flash("Informe o nome da empresa.", "erro")
             else:
-                cur = db().execute("INSERT INTO empresas(codigo, nome, cnpj, regime, criado_em) VALUES(?,?,?,?,?)",
+                cur = db().execute("INSERT INTO empresas(codigo, nome, cnpj, regime, anexos, exportacao, criado_em) "
+                                   "VALUES(?,?,?,?,?,?,?)",
                                    (request.form.get("codigo", "").strip(), nome,
                                     request.form.get("cnpj", "").strip(), request.form.get("regime", "").strip(),
-                                    agora()))
+                                    anexos_do_form(), 1 if request.form.get("exportacao") else 0, agora()))
                 for uid in request.form.getlist("responsaveis"):
                     if uid.isdigit():
                         db().execute("INSERT OR IGNORE INTO usuario_empresa VALUES(?,?)", (int(uid), cur.lastrowid))
@@ -1386,7 +1598,8 @@ def admin_empresas():
     sql += " ORDER BY CAST(e.codigo AS INTEGER), e.codigo, e.nome"
     rows = db().execute(sql, args).fetchall()
     usuarios = db().execute("SELECT * FROM usuarios WHERE ativo=1 ORDER BY nome").fetchall()
-    return render_template("admin_empresas.html", rows=rows, usuarios=usuarios, q=q, mostrar=mostrar)
+    return render_template("admin_empresas.html", rows=rows, usuarios=usuarios, q=q, mostrar=mostrar,
+                           ANEXOS=simples.ANEXOS)
 
 
 def importar_empresas(texto):
@@ -1399,8 +1612,11 @@ def importar_empresas(texto):
         p = [c.strip() for c in linha.split(sep)]
         if num == 1 and p and p[0].lower() in ("codigo", "código", "cod"):
             continue
-        p += [""] * (5 - len(p))
-        codigo, nome, cnpj, regime, logins = p[:5]
+        p += [""] * (7 - len(p))
+        codigo, nome, cnpj, regime, logins, anexos, exp = p[:7]
+        anexos = ",".join(a for a in simples.ANEXOS
+                          if a in [x.strip().upper() for x in anexos.replace("/", ",").replace("|", ",").split(",")])
+        exp = 1 if exp.strip().lower() in ("s", "sim", "1", "x", "true") else (0 if exp.strip() else None)
         if not nome:
             erros.append(str(num))
             continue
@@ -1410,10 +1626,12 @@ def importar_empresas(texto):
         if ex:
             eid = ex["id"]
             db().execute("UPDATE empresas SET nome=?, cnpj=COALESCE(NULLIF(?,''),cnpj), "
-                         "regime=COALESCE(NULLIF(?,''),regime) WHERE id=?", (nome, cnpj, regime, eid))
+                         "regime=COALESCE(NULLIF(?,''),regime), anexos=COALESCE(NULLIF(?,''),anexos), "
+                         "exportacao=COALESCE(?,exportacao) WHERE id=?", (nome, cnpj, regime, anexos, exp, eid))
         else:
-            eid = db().execute("INSERT INTO empresas(codigo, nome, cnpj, regime, criado_em) VALUES(?,?,?,?,?)",
-                               (codigo, nome, cnpj, regime, agora())).lastrowid
+            eid = db().execute("INSERT INTO empresas(codigo, nome, cnpj, regime, anexos, exportacao, criado_em) "
+                               "VALUES(?,?,?,?,?,?,?)",
+                               (codigo, nome, cnpj, regime, anexos, exp or 0, agora())).lastrowid
         for lg in [x.strip() for x in logins.replace("/", ",").replace("|", ",").split(",") if x.strip()]:
             u = db().execute("SELECT id FROM usuarios WHERE login=?", (lg,)).fetchone()
             if u:
@@ -1432,9 +1650,13 @@ def admin_empresa(eid):
         abort(404)
     if request.method == "POST":
         nome = request.form.get("nome", "").strip() or e["nome"]
-        db().execute("UPDATE empresas SET codigo=?, nome=?, cnpj=?, regime=?, ativa=? WHERE id=?",
+        anexos = anexos_do_form()
+        exportacao = 1 if request.form.get("exportacao") else 0
+        db().execute("UPDATE empresas SET codigo=?, nome=?, cnpj=?, regime=?, ativa=?, anexos=?, exportacao=? "
+                     "WHERE id=?",
                      (request.form.get("codigo", "").strip(), nome, request.form.get("cnpj", "").strip(),
-                      request.form.get("regime", "").strip(), 1 if request.form.get("ativa") else 0, eid))
+                      request.form.get("regime", "").strip(), 1 if request.form.get("ativa") else 0, anexos,
+                      exportacao, eid))
         novos = {int(i) for i in request.form.getlist("responsaveis") if i.isdigit()}
         antigos = {r[0] for r in db().execute("SELECT usuario_id FROM usuario_empresa WHERE empresa_id=?",
                                               (eid,)).fetchall()}
@@ -1442,14 +1664,16 @@ def admin_empresa(eid):
             db().execute("INSERT INTO usuario_empresa VALUES(?,?)", (u, eid))
         for u in antigos - novos:
             db().execute("DELETE FROM usuario_empresa WHERE usuario_id=? AND empresa_id=?", (u, eid))
-        log("Alterou empresa", eid, detalhe=nome)
+        log("Alterou empresa", eid, detalhe=f"{nome}; anexos: {anexos.replace(',', ', ') or 'nenhum'}; "
+            f"exportação: {'sim' if exportacao else 'não'}")
         db().commit()
         flash("Empresa salva.", "ok")
         return redirect(url_for("admin_empresas"))
     usuarios = db().execute(
         "SELECT u.*, EXISTS(SELECT 1 FROM usuario_empresa WHERE empresa_id=? AND usuario_id=u.id) AS marcado "
         "FROM usuarios u WHERE u.ativo=1 ORDER BY u.nome", (eid,)).fetchall()
-    return render_template("admin_empresa.html", e=e, usuarios=usuarios)
+    return render_template("admin_empresa.html", e=e, usuarios=usuarios, ANEXOS=simples.ANEXOS,
+                           anexos_e=anexos_de(e))
 
 
 @app.route("/admin/checklist", methods=["GET", "POST"])

@@ -11,18 +11,18 @@
       <td class="n">{{ u.n_empresas }}</td>
       <td><small>{% if u.perfil == 'admin' %}Todas{% elif u.perms %}{% for p in u.perms.split(',') %}{{ NOMES_PERM.get(p, p).split(' (')[0] }}{{ '; ' if not loop.last }}{% endfor %}{% else %}—{% endif %}</small></td>
       <td>{{ 'Ativo' if u.ativo else 'Inativo' }}{% if u.trocar_senha %} <small class="tag">troca de senha pendente</small>{% endif %}</td>
-      <td>{% if u.perfil != 'admin' or user.perfil == 'admin' %}<a href="{{ url_for('admin_usuario', uid=u.id) }}">editar</a>{% endif %}</td>
+      <td>{% if u.perfil != 'admin' or user.perfil == 'admin' %}<a href="{{ url_for('admin_usuario', uid=u.id) }}">editar</a>{% if u.id != user.id %} · <form method="post" action="{{ url_for('admin_usuario_apagar', uid=u.id) }}" style="display:inline"><input type="hidden" name="_csrf" value="{{ csrf() }}"><button class="link perigo" onclick="return confirm('Apagar o usuário {{ u.nome }}?')">apagar</button></form>{% endif %}{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
 
 <h2>Novo usuário</h2>
-<form method="post" class="form-linha">
+<form method="post" class="form-linha" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf() }}">
   <label>Nome<input name="nome" required></label>
   <label>Login<input name="login" required></label>
-  <label>Senha inicial<input name="senha" required minlength="4"></label>
+  <label>Senha inicial<input name="senha" required minlength="4" autocomplete="new-password"></label>
   <label>Perfil<select name="perfil">{% for p in perfis|reverse %}<option value="{{ p }}">{{ PERFIS[p] }}</option>{% endfor %}</select></label>
   <button class="btn primario">Criar</button>
 </form>

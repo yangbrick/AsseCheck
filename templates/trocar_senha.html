@@ -3,14 +3,15 @@
 {% block content %}
 <div class="caixa-login">
   <h1>Trocar senha</h1>
-  {% if user.trocar_senha %}<p class="sub">Olá, {{ user.nome }}. Defina uma nova senha para continuar.</p>{% endif %}
-  <form method="post" autocomplete="off">
+  <p class="sub">{% if user.trocar_senha %}Olá, {{ user.nome }}. Defina uma nova senha para continuar.{% else %}Usuário: <strong>{{ user.login }}</strong>{% endif %}</p>
+  <form method="post" autocomplete="off" id="form-senha">
     <input type="hidden" name="_csrf" value="{{ csrf() }}">
-    <input type="text" name="usuario" value="{{ user.login }}" autocomplete="username" hidden>
+    <input type="text" name="usuario" value="{{ user.login }}" autocomplete="username" class="oculto" tabindex="-1" aria-hidden="true">
     <label>Senha atual<input name="atual" type="password" required autofocus autocomplete="current-password" class="senha"></label>
     <label>Nova senha<input name="nova" type="password" required minlength="4" autocomplete="new-password" class="senha"></label>
     <label>Confirme a nova senha<input name="confirma" type="password" required minlength="4" autocomplete="new-password" class="senha"></label>
-    <label class="check"><input type="checkbox" onclick="document.querySelectorAll('input.senha').forEach(function(i){i.type=this.checked?'text':'password'}, this)"> Mostrar senhas</label>
+    <p class="aviso-senha" id="aviso-senha" hidden>A confirmação ainda não é igual à nova senha.</p>
+    <label class="check linha"><input type="checkbox" id="mostrar-senhas"> <span>Mostrar senhas</span></label>
     <button class="btn primario largo">Salvar</button>
   </form>
   {% if user.trocar_senha %}
@@ -19,4 +20,18 @@
   <p class="centro"><a href="{{ url_for('dashboard') }}">Voltar</a></p>
   {% endif %}
 </div>
+<script>
+(function () {
+  var f = document.getElementById('form-senha'), nova = f.nova, conf = f.confirma, aviso = document.getElementById('aviso-senha');
+  function confere() { aviso.hidden = !conf.value || nova.value === conf.value; }
+  nova.addEventListener('input', confere); conf.addEventListener('input', confere);
+  document.getElementById('mostrar-senhas').addEventListener('change', function () {
+    var t = this.checked ? 'text' : 'password';
+    f.querySelectorAll('input.senha').forEach(function (i) { i.type = t; });
+  });
+  f.addEventListener('submit', function (ev) {
+    if (nova.value !== conf.value) { ev.preventDefault(); aviso.hidden = false; conf.focus(); }
+  });
+})();
+</script>
 {% endblock %}

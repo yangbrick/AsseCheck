@@ -19,20 +19,38 @@
   <label>De <input type="date" name="de" value="{{ f.de }}"></label>
   <label>Até <input type="date" name="ate" value="{{ f.ate }}"></label>
   <button class="btn">Filtrar</button>
-  <a class="btn" href="{{ request.full_path }}{{ '&' if '?' in request.full_path else '?' }}csv=1">Exportar CSV</a>
 </form>
-{% if user.perfil == 'admin' %}
-<div class="lote">
-  <strong>Limpar o log:</strong>
-  <a class="btn" href="{{ url_for('logs_exportar_txt') }}" onclick="setTimeout(function(){location.reload()}, 1500)">1. Exportar log completo para TXT</a>
+<div class="lote barra-log">
+  <div class="menu-exportar">
+    <button type="button" class="btn" onclick="this.nextElementSibling.hidden=!this.nextElementSibling.hidden">Exportar ▾</button>
+    <div class="menu-opcoes" hidden>
+      <a href="#" onclick="return exportarLog('txt')">Texto (.txt)</a>
+      <a href="#" onclick="return exportarLog('csv')">Planilha (.csv)</a>
+    </div>
+  </div>
+  {% if user.perfil == 'admin' %}
   <form method="post" action="{{ url_for('logs_apagar') }}" style="display:inline">
     <input type="hidden" name="_csrf" value="{{ csrf() }}">
-    <button class="btn" {{ 'disabled' if not n_apagaveis }}
-      onclick="return confirm('Apagar {{ n_apagaveis }} registro(s) do log? A cópia exportada fica em logs_exportados\\{{ exportado_arquivo }}')">2. Apagar o que foi exportado ({{ n_apagaveis }})</button>
+    <button class="btn btn-perigo" id="btn-apagar-log" {{ 'disabled' if not n_apagaveis }}
+      title="{{ 'Apaga os registros que foram exportados' if n_apagaveis else 'Exporte primeiro (TXT ou CSV) para poder apagar' }}"
+      onclick="return confirm('Apagar {{ n_apagaveis }} registro(s) exportado(s) do log? A cópia fica em logs_exportados\\{{ exportado_arquivo }}')">Apagar ({{ n_apagaveis }})</button>
   </form>
-  <small>{% if n_apagaveis %}Última exportação: {{ exportado_em|dt }} ({{ exportado_arquivo }}). Registros criados depois dela não são apagados.{% else %}Para apagar, primeiro exporte. O TXT é baixado e também fica salvo na pasta logs_exportados ao lado do AsseCheck.exe.{% endif %}</small>
+  <small>{% if n_apagaveis %}Última exportação: {{ exportado_em|dt }} ({{ exportado_arquivo }}). Só os registros exportados são apagados.{% else %}Exporta o que está filtrado. O arquivo é baixado e também fica salvo na pasta logs_exportados ao lado do AsseCheck.exe.{% endif %}</small>
+  <form method="post" action="{{ url_for('logs_config') }}" class="cfg-log">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}">
+    <label class="check"><input type="checkbox" name="log_so_admin" value="1" {{ 'checked' if log_so_admin }} onchange="this.form.submit()"> Somente administradores veem o log</label>
+  </form>
+  {% endif %}
 </div>
-{% endif %}
+<script>
+function exportarLog(fmt) {
+  var u = new URL(location.href);
+  u.searchParams.delete('csv'); u.searchParams.set('exportar', fmt);
+  location.href = u.toString();
+  {% if user.perfil == 'admin' %}setTimeout(function(){ location.reload(); }, 1500);{% endif %}
+  return false;
+}
+</script>
 <p class="resumo">{{ rows|length }} registro(s){% if rows|length == 1000 %} (mostrando os 1000 mais recentes; use os filtros ou exporte o CSV){% endif %}</p>
 <table class="tabela compacta">
   <thead><tr><th>Data/hora</th><th>Usuário</th><th>Ação</th><th>Empresa</th><th>Comp.</th><th>Detalhe</th><th>IP</th></tr></thead>

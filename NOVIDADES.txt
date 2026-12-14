@@ -1,6 +1,30 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.5 - 14/12/2026
+-----------------------
+- Simples Nacional: no cadastro da empresa dá para marcar o(s) anexo(s) (I a V) e
+  se ela tem receita de exportação. Também vale na importação em lote (colunas
+  anexos e exportação, ex.: I/III;S).
+- Tela da empresa: balão à direita, que acompanha a rolagem, com o faturamento do
+  mês por anexo (mercado interno e exportação), o RBT12, a faixa, a alíquota
+  nominal e efetiva, a alíquota de exportação e o DAS estimado. Salva sozinho ao
+  sair do campo. A lista do checklist ficou mais compacta para caber.
+- RBT12: com 12 fechamentos anteriores no sistema ele é calculado sozinho e o campo
+  fica cinza. Antes disso pode ser informado; se ficar em branco, o cálculo é
+  proporcional, como empresa em início de atividade (média dos meses × 12).
+  Tabelas da LC 123/2006 (redação da LC 155/2016). O Fator R não é calculado: vale
+  o anexo marcado no cadastro.
+- Usuários: botão para apagar. O usuário some da lista e não entra mais, mas o
+  histórico dele continua nos logs. Não dá para apagar a si mesmo nem o último
+  Administrador.
+- Logs: um só botão "Exportar", que pergunta TXT ou CSV (respeita os filtros). Ao
+  lado fica "Apagar", cinza até exportar; depois apaga só o que foi exportado.
+- Logs: opção "Somente administradores veem o log".
+- Tela de troca de senha: o campo de usuário escondido não aparece mais, "Mostrar
+  senhas" ficou alinhado e a tela avisa na hora quando a confirmação não é igual
+  à nova senha.
+
 Versão 1.4 - 14/12/2026
 -----------------------
 - Logs: o Administrador pode limpar o log, mas só depois de exportá-lo.

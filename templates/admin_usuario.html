@@ -3,14 +3,14 @@
 {% block content %}
 <p class="migalha"><a href="{{ url_for('admin_usuarios') }}">← Usuários</a></p>
 <h1>{{ u.nome }} <small>{{ u.login }}</small></h1>
-<form method="post">
+<form method="post" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf() }}">
   <div class="form-linha">
     <label>Nome<input name="nome" value="{{ u.nome }}" required></label>
     <label>Perfil<select name="perfil">
       {% for p in perfis %}<option value="{{ p }}" {{ 'selected' if u.perfil==p }}>{{ PERFIS[p] }}</option>{% endfor %}
     </select></label>
-    <label>Redefinir senha<input name="senha" placeholder="deixe vazio para manter" minlength="4"></label>
+    <label>Redefinir senha<input name="senha" type="text" placeholder="deixe vazio para manter" minlength="4" autocomplete="new-password" data-lpignore="true"></label>
     <label class="check"><input type="checkbox" name="ativo" {{ 'checked' if u.ativo }}> Ativo</label>
   </div>
 
@@ -42,4 +42,12 @@
   </div>
   <div class="acoes"><button class="btn primario">Salvar</button></div>
 </form>
+{% if u.id != user.id %}
+<form method="post" action="{{ url_for('admin_usuario_apagar', uid=u.id) }}" class="zona-perigo">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <strong>Apagar usuário</strong>
+  <span>O usuário some da lista e não consegue mais entrar. O histórico dele continua nos logs e nas empresas finalizadas.</span>
+  <button class="btn btn-perigo" onclick="return confirm('Apagar o usuário {{ u.nome }}? Isso não pode ser desfeito pelo programa.')">Apagar usuário</button>
+</form>
+{% endif %}
 {% endblock %}

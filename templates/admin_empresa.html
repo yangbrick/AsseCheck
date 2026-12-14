@@ -9,6 +9,11 @@
   <label>Nome / razão social<input name="nome" value="{{ e.nome }}" required></label>
   <label>CNPJ<input name="cnpj" value="{{ e.cnpj or '' }}"></label>
   <label>Regime<input name="regime" value="{{ e.regime or '' }}" list="regimes"></label>
+  <fieldset><legend>Simples Nacional</legend>
+    <small>Marque o(s) anexo(s) em que a empresa fatura. Com anexo marcado, a tela da empresa mostra o balão de faturamento, RBT12 e alíquota.</small>
+    {% for a, nome in ANEXOS.items() %}<label class="check"><input type="checkbox" name="anexos" value="{{ a }}" {{ 'checked' if a in anexos_e }}> {{ nome }}</label>{% endfor %}
+    <label class="check"><input type="checkbox" name="exportacao" {{ 'checked' if e.exportacao }}> Tem receita de exportação</label>
+  </fieldset>
   <label class="check"><input type="checkbox" name="ativa" {{ 'checked' if e.ativa }}> Ativa</label>
   <fieldset><legend>Responsáveis</legend>
     {% for u in usuarios %}<label class="check"><input type="checkbox" name="responsaveis" value="{{ u.id }}" {{ 'checked' if u.marcado }}> {{ u.nome }}</label>{% endfor %}

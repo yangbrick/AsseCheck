@@ -107,4 +107,32 @@
     });
     atualizaContagem();
   };
+
+  // Balão do Simples Nacional: salva faturamento/RBT12 ao sair do campo e recalcula
+  var balao = document.getElementById('balao-simples');
+  if (balao) {
+    var st = document.getElementById('balao-status'), filaB = Promise.resolve();
+    balao.addEventListener('change', function (e) {
+      var inp = e.target;
+      if (!inp.classList.contains('fat')) return;
+      var dados = new FormData();
+      dados.append('_csrf', balao.dataset.csrf);
+      dados.append('campo', inp.dataset.campo);
+      dados.append('valor', inp.value);
+      st.textContent = 'Salvando…'; st.className = 'salvando';
+      filaB = filaB.then(function () {
+        return fetch(balao.dataset.url, { method: 'POST', body: dados, credentials: 'same-origin' })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            if (!j.ok) { st.textContent = j.erro || 'Erro ao salvar'; st.className = 'salvando erro'; return; }
+            document.getElementById('simples-resultado').innerHTML = j.html;
+            st.textContent = 'Salvo'; st.className = 'salvando ok';
+          })
+          .catch(function () { st.textContent = 'Sem conexão com o servidor. Tente de novo.'; st.className = 'salvando erro'; });
+      });
+    });
+    balao.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target.classList.contains('fat')) { e.preventDefault(); e.target.blur(); }
+    });
+  }
 })();

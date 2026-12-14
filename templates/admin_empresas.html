@@ -33,17 +33,18 @@
     <button class="btn primario" onclick="return confirmaLote()">Aplicar</button>
   </div>
   <table class="tabela">
-    <thead><tr><th class="chk"><input type="checkbox" class="sel-todos"></th><th>Cód.</th><th>Empresa</th><th>CNPJ</th><th>Regime</th><th>Responsáveis</th><th>Situação</th><th></th></tr></thead>
+    <thead><tr><th class="chk"><input type="checkbox" class="sel-todos"></th><th>Cód.</th><th>Empresa</th><th>CNPJ</th><th>Regime</th><th>Anexos</th><th>Responsáveis</th><th>Situação</th><th></th></tr></thead>
     <tbody>
     {% for e in rows %}
       <tr class="{{ 'inativo' if not e.ativa }}">
         <td class="chk"><input type="checkbox" name="ids" value="{{ e.id }}" class="sel"></td>
         <td>{{ e.codigo or '' }}</td><td>{{ e.nome }}</td><td>{{ e.cnpj or '' }}</td><td>{{ e.regime or '' }}</td>
+        <td><small>{{ (e.anexos or '').replace(',', ', ') }}{{ ' · exp.' if e.exportacao }}</small></td>
         <td><small>{{ e.responsaveis or '— sem responsável —' }}</small></td>
         <td>{{ 'Ativa' if e.ativa else 'Inativa' }}</td>
         <td><a href="{{ url_for('admin_empresa', eid=e.id) }}">editar</a></td>
       </tr>
-    {% else %}<tr><td colspan="8" class="vazio">Nenhuma empresa.</td></tr>
+    {% else %}<tr><td colspan="9" class="vazio">Nenhuma empresa.</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -61,6 +62,10 @@
       <label>Nome / razão social<input name="nome" required></label>
       <label>CNPJ<input name="cnpj"></label>
       <label>Regime<input name="regime" list="regimes"></label>
+      <fieldset><legend>Anexos do Simples</legend>
+        {% for a, nome in ANEXOS.items() %}<label class="check"><input type="checkbox" name="anexos" value="{{ a }}"> {{ nome }}</label>{% endfor %}
+        <label class="check"><input type="checkbox" name="exportacao"> Tem receita de exportação</label>
+      </fieldset>
       <label>Responsáveis
         <select name="responsaveis" multiple size="4">{% for u in usuarios %}<option value="{{ u.id }}">{{ u.nome }}</option>{% endfor %}</select>
       </label>
@@ -72,9 +77,10 @@
     <form method="post" class="form-col">
       <input type="hidden" name="_csrf" value="{{ csrf() }}">
       <input type="hidden" name="acao" value="importar">
-      <p><small>Cole linhas do Excel ou CSV no formato:<br><code>código;nome;cnpj;regime;login1,login2</code><br>
-      Só o nome é obrigatório. Se o código já existir, a empresa é atualizada. Os logins (opcionais) viram responsáveis.</small></p>
-      <textarea name="texto" rows="9" placeholder="101;Padaria Exemplo Ltda;12.345.678/0001-90;Simples Nacional;maria"></textarea>
+      <p><small>Cole linhas do Excel ou CSV no formato:<br><code>código;nome;cnpj;regime;login1,login2;anexos;exportação</code><br>
+      Só o nome é obrigatório. Se o código já existir, a empresa é atualizada. Os logins (opcionais) viram responsáveis.
+      Anexos como <code>I/III</code>; exportação <code>S</code> ou <code>N</code>.</small></p>
+      <textarea name="texto" rows="9" placeholder="101;Padaria Exemplo Ltda;12.345.678/0001-90;Simples Nacional;maria;I/III;N"></textarea>
       <button class="btn primario">Importar</button>
     </form>
   </section>
