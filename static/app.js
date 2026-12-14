@@ -37,14 +37,45 @@
     tr.addEventListener('click', function (e) { if (e.target.tagName !== 'A') location.href = tr.dataset.href; });
   });
 
-  // Checklist: marcar todos os pendentes como feito
-  window.marcarRestantes = function (st) {
-    document.querySelectorAll('#form-checklist tr.item').forEach(function (tr) {
-      var pend = tr.querySelector('input[type=radio][value=pendente]:checked');
-      var alvo = tr.querySelector('input[type=radio][value=' + st + ']');
-      if (pend && alvo) alvo.checked = true;
+  // Checklist: salva sozinho cada item ao marcar / ao sair do campo de observação
+  var formCk = document.getElementById('form-checklist');
+  if (formCk && formCk.dataset.marcar) {
+    var aviso = document.getElementById('salvando');
+    var fila = Promise.resolve();
+    function salvar(tr) {
+      var id = tr.dataset.item;
+      var marcado = tr.querySelector('input[type=radio]:checked');
+      var obs = tr.querySelector('input.obs');
+      var dados = new FormData();
+      dados.append('_csrf', formCk.querySelector('input[name=_csrf]').value);
+      dados.append('item_id', id);
+      dados.append('status', marcado ? marcado.value : 'pendente');
+      dados.append('obs', obs ? obs.value : '');
+      if (aviso) { aviso.textContent = 'Salvando…'; aviso.className = 'salvando'; }
+      fila = fila.then(function () {
+        return fetch(formCk.dataset.marcar, { method: 'POST', body: dados, credentials: 'same-origin' })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            if (!j.ok) throw new Error(j.erro || 'Erro ao salvar');
+            tr.className = 'item ' + (marcado ? marcado.value : 'pendente');
+            var ult = tr.querySelector('td.ultima');
+            if (ult) ult.innerHTML = '<small>' + j.usuario + '<br>' + j.quando + '</small>';
+            var prog = document.getElementById('progresso');
+            if (prog) prog.textContent = j.feitos + '/' + j.n_itens;
+            if (aviso) { aviso.textContent = 'Salvo ✓'; aviso.className = 'salvando ok'; }
+            if (j.iniciou) location.reload();
+          })
+          .catch(function (e) {
+            if (aviso) { aviso.textContent = 'Não salvou: ' + e.message; aviso.className = 'salvando erro'; }
+            alert('Não foi possível salvar: ' + e.message);
+          });
+      });
+    }
+    formCk.addEventListener('change', function (e) {
+      var tr = e.target.closest('tr.item');
+      if (tr && (e.target.type === 'radio' || e.target.classList.contains('obs'))) salvar(tr);
     });
-  };
+  }
 
   // Filtro de lista com checkboxes (tela do usuário)
   var filtro = document.getElementById('filtro-lista');

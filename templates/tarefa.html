@@ -11,32 +11,39 @@
   {% if t.iniciado_em %}<span>Início: {{ t.iniciado_em|dt }}{{ ' por ' ~ tf.iniciado_por_nome if tf and tf.iniciado_por_nome }}</span>{% endif %}
   {% if t.finalizado_em %}<span>Fim: {{ t.finalizado_em|dt }}{{ ' por ' ~ tf.finalizado_por_nome if tf and tf.finalizado_por_nome }}</span>{% endif %}
   {% if t.iniciado_em %}<span><strong>Tempo: {{ t|dur }}</strong>{{ ' (em andamento)' if t.status != 'concluida' }}</span>{% endif %}
+  <span>Checklist: <strong id="progresso">{{ tf.feitos if tf else 0 }}/{{ tf.n_itens if tf else itens|length }}</strong></span>
 </div>
 
 {% set fechada = t.status == 'concluida' %}
-<form method="post" id="form-checklist">
+<form method="post" id="form-checklist" data-marcar="{{ url_for('marcar', empresa_id=emp.id) }}">
   <input type="hidden" name="_csrf" value="{{ csrf() }}">
   {% if t.status == 'pendente' %}
-  <div class="acoes"><button class="btn primario" name="acao" value="iniciar">▶ Iniciar empresa (começa a contar o tempo)</button>
-    <small>O tempo também começa a contar automaticamente ao marcar o primeiro item.</small></div>
+  <div class="acoes"><button class="btn primario" name="acao" value="iniciar">▶ Iniciar empresa</button>
+    <small>Ou marque o primeiro item: a empresa é iniciada e o tempo começa a contar na hora.</small></div>
+  {% elif not fechada %}
+  <p><small>Cada marcação é salva automaticamente.</small></p>
   {% endif %}
   <table class="tabela checklist">
-    <thead><tr><th>Item</th><th class="opcoes">Situação</th><th>Observação</th><th>Última alteração</th></tr></thead>
+    <thead><tr><th>Item</th><th class="opcoes">Situação</th><th>Observação</th><th>Última alteração</th>{% if not fechada %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% set ns = namespace(grupo=None) %}
     {% for it in itens %}
-      {% if it.grupo != ns.grupo %}{% set ns.grupo = it.grupo %}<tr class="grupo"><td colspan="4">{{ it.grupo or 'Geral' }}</td></tr>{% endif %}
+      {% if it.grupo != ns.grupo %}{% set ns.grupo = it.grupo %}<tr class="grupo"><td colspan="5">{{ it.grupo or 'Geral' }}</td></tr>{% endif %}
       {% set m = marcados.get(it.id) %}
       {% set st = m.status if m else 'pendente' %}
-      <tr class="item {{ st }}">
-        <td>{{ it.descricao }}</td>
+      <tr class="item {{ st }}" data-item="{{ it.id }}">
+        <td>{{ it.descricao }}{% if it.empresa_id %} <small class="tag">só desta empresa</small>{% endif %}</td>
         <td class="opcoes">
           {% for k, v in STATUS_ITEM.items() %}
           <label class="op op-{{ k }}"><input type="radio" name="st_{{ it.id }}" value="{{ k }}" {{ 'checked' if st==k }} {{ 'disabled' if fechada }}> {{ v }}</label>
           {% endfor %}
         </td>
-        <td><input name="obs_{{ it.id }}" value="{{ m.obs if m and m.obs else '' }}" {{ 'disabled' if fechada }} class="obs"></td>
-        <td><small>{% if m %}{{ m.usuario or '' }}<br>{{ m.atualizado_em|dt }}{% endif %}</small></td>
+        <td><input name="obs_{{ it.id }}" value="{{ m.obs if m and m.obs else '' }}" {{ 'disabled' if fechada }} class="obs" placeholder="{{ '' if fechada else 'salva ao sair do campo' }}"></td>
+        <td class="ultima"><small>{% if m %}{{ m.usuario or '' }}<br>{{ m.atualizado_em|dt }}{% endif %}</small></td>
+        {% if not fechada %}
+        <td><button class="link remover" formaction="{{ url_for('editar_itens', empresa_id=emp.id, acao='remover', item_id=it.id) }}"
+             formnovalidate onclick="return confirm('Remover este item do checklist desta empresa?\n\n{{ it.descricao|replace("'", "") }}')" title="Remover item desta empresa">remover</button></td>
+        {% endif %}
       </tr>
     {% endfor %}
     </tbody>
@@ -46,12 +53,42 @@
       <input name="motivo" placeholder="Motivo da reabertura (opcional)" class="obs">
       <button class="btn" name="acao" value="reabrir" onclick="return confirm('Reabrir esta empresa?')">Reabrir</button>
     {% else %}
-      <button class="btn" name="acao" value="salvar">Salvar</button>
-      <button class="btn" type="button" onclick="marcarRestantes('ok')">Marcar pendentes como Feito</button>
-      <button class="btn primario" name="acao" value="finalizar" onclick="return confirm('Finalizar esta empresa? Será registrado seu usuário, a data e o tempo total.')">✔ Salvar e finalizar</button>
+      <button class="btn primario" name="acao" value="finalizar" onclick="return confirm('Finalizar esta empresa? Será registrado seu usuário, a data e o tempo total.')">✔ Finalizar empresa</button>
+      <span id="salvando" class="salvando"></span>
     {% endif %}
   </div>
 </form>
+
+{% if not fechada %}
+<div class="duas-colunas">
+  <section>
+    <h2>Adicionar item ao checklist desta empresa</h2>
+    <form method="post" action="{{ url_for('editar_itens', empresa_id=emp.id) }}" class="form-linha">
+      <input type="hidden" name="_csrf" value="{{ csrf() }}">
+      <input type="hidden" name="acao" value="adicionar">
+      <label>Grupo<input name="grupo" list="grupos" placeholder="Outros" size="12"></label>
+      <label style="flex:1">Descrição<input name="descricao" required></label>
+      <button class="btn">Adicionar</button>
+    </form>
+    <datalist id="grupos">{% for gr in grupos %}<option>{{ gr }}</option>{% endfor %}</datalist>
+  </section>
+  <section>
+    {% if removidos %}
+    <h2>Itens removidos desta empresa</h2>
+    <form method="post" action="{{ url_for('editar_itens', empresa_id=emp.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf() }}">
+      <input type="hidden" name="acao" value="restaurar">
+      <table class="tabela compacta"><tbody>
+      {% for it in removidos %}
+        <tr><td>{{ it.descricao }}</td><td><small>{{ it.usuario or '' }} {{ it.removido_em|dt }}</small></td>
+          <td><button class="link" name="item_id" value="{{ it.id }}">restaurar</button></td></tr>
+      {% endfor %}
+      </tbody></table>
+    </form>
+    {% endif %}
+  </section>
+</div>
+{% endif %}
 
 <h2>Histórico desta competência</h2>
 <table class="tabela compacta">

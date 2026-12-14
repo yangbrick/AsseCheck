@@ -61,7 +61,7 @@
       <tr class="clicavel" data-href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}">
         <td>{{ t.codigo or '' }}</td><td><a href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}">{{ t.nome }}</a></td>
         <td><span class="st {{ t.status }}">{{ STATUS_TAREFA[t.status] }}</span></td>
-        <td>{{ t.feitos }}/{{ n_itens }}</td><td>{{ t|dur }}</td>
+        <td>{{ t.feitos }}/{{ t.n_itens }}</td><td>{{ t|dur }}</td>
       </tr>
     {% else %}
       <tr><td colspan="5" class="vazio">{% if r.total %}Tudo concluído nesta competência. 🎉{% else %}Nenhuma empresa atribuída a você ainda. Fale com o supervisor.{% endif %}</td></tr>

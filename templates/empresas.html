@@ -74,7 +74,7 @@
         <td>{{ t.regime or '' }}</td>
         {% if user.perfil=='supervisor' %}<td><small>{{ t.responsaveis or '— sem responsável —' }}</small></td>{% endif %}
         <td><span class="st {{ t.status }}">{{ STATUS_TAREFA[t.status] }}</span></td>
-        <td><div class="barra mini"><span style="width: {{ (t.feitos * 100 / n_itens) if n_itens else 0 }}%"></span></div>{{ t.feitos }}/{{ n_itens }}</td>
+        <td><div class="barra mini"><span style="width: {{ (t.feitos * 100 / t.n_itens) if t.n_itens else 0 }}%"></span></div>{{ t.feitos }}/{{ t.n_itens }}</td>
         <td><small>{{ t.iniciado_em|dt }}{% if t.iniciado_por_nome %}<br>{{ t.iniciado_por_nome }}{% endif %}</small></td>
         <td><small>{{ t.finalizado_em|dt }}{% if t.finalizado_por_nome %}<br>{{ t.finalizado_por_nome }}{% endif %}</small></td>
         <td>{{ t|dur }}</td>

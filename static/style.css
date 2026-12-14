@@ -109,6 +109,10 @@ input.obs { width: 100%; min-width: 160px; }
 .acoes { display: flex; gap: 10px; align-items: center; margin: 14px 0; flex-wrap: wrap; }
 .acoes input.obs { max-width: 360px; }
 .migalha { margin: 0 0 4px; }
+.salvando { color: var(--cinza); font-size: 13px; }
+.salvando.ok { color: var(--verde); }
+.salvando.erro { color: var(--vermelho); }
+button.remover { color: var(--vermelho); font-size: 12px; }
 
 .form-linha { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
 .form-linha label, .form-col label { display: flex; flex-direction: column; font-size: 13px; color: var(--cinza); gap: 4px; }
