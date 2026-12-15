@@ -142,27 +142,19 @@
 {% endif %}
 
 <h2 id="email">E-mail ao cliente</h2>
-{% if partes_t %}
-<form method="post" action="{{ url_for('partes', empresa_id=emp.id) }}" class="lote partes-email">
-  <input type="hidden" name="_csrf" value="{{ csrf() }}">
-  <strong>O que teve nesta competência:</strong>
-  {% for p in partes_t %}<label class="check"><input type="checkbox" name="partes" value="{{ p.id }}" {{ 'checked' if p.marcada }} onchange="this.form.submit()"> {{ p.titulo }}{% if p.auto_anexo %} <small title="entra sozinha se o anexo for encontrado">(auto)</small>{% endif %}</label>{% endfor %}
-  <small>O que estiver marcado entra no rascunho do e-mail, num único e-mail.</small>
-</form>
-{% endif %}
+{% if partes_t %}<p class="partes-email"><small>Marcado no último rascunho: <b>{{ partes_t|join(', ') }}</b></small></p>{% endif %}
 <div class="lote email-tarefa">
   {% for m in emails_t %}
     <span><a href="{{ url_for('email_editar', eid=m.id) }}">{{ m.assunto or '(sem assunto)' }}</a>
     {% if m.status == 'enviado' %}<span class="st concluida">Enviado</span> <small>{{ m.enviado_em|dt }} · {{ m.enviado_por_nome }}</small>
     {% elif m.status == 'erro' %}<span class="st pendente">Erro no envio</span>{% else %}<span class="st andamento">Rascunho</span>{% endif %}</span>
-  {% else %}<span class="vazio">Nenhum e-mail.{% if t.status != 'concluida' %} O rascunho é criado quando a empresa for finalizada.{% endif %}</span>
+  {% else %}<span class="vazio">Nenhum e-mail.{% if t.status != 'concluida' %} Ao finalizar, abre a lista "O que teve nesta competência?" para gerar o rascunho.{% endif %}</span>
   {% endfor %}
-  <form method="post" action="{{ url_for('gerar_email', empresa_id=emp.id) }}" style="display:inline">
-    <input type="hidden" name="_csrf" value="{{ csrf() }}"><button class="btn">Novo rascunho de e-mail</button>
-  </form>
+  <a class="btn" href="{{ url_for('gerar_email', empresa_id=emp.id) }}">Gerar rascunho de e-mail</a>
   {% if not emp.email %}<small>Empresa sem e-mail no cadastro (opcional).</small>{% endif %}
 </div>
 
+{% if pode('ver_logs') %}
 <h2>Histórico desta competência</h2>
 <table class="tabela compacta">
   <tbody>
@@ -172,6 +164,7 @@
   {% endfor %}
   </tbody>
 </table>
+{% endif %}
 {% if s %}</div>
 {% if s.sem_anexos %}
 <aside class="balao">

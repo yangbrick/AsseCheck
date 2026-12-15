@@ -1,13 +1,31 @@
 {% extends "base.html" %}
 {% block title %}Checklist{% endblock %}
 {% block content %}
-<h1>Modelo do checklist fiscal</h1>
+<h1>Modelos de checklist</h1>
+<div class="abas-modelos">
+  {% for m in modelos %}<a href="{{ url_for('admin_checklist', modelo=m.id) }}" class="aba {{ 'ativa' if m.id == modelo.id }} {{ 'inativo' if not m.ativo }}">{{ m.nome }} <small>({{ uso.get(m.id, 0) }} empresa{{ 's' if uso.get(m.id, 0) != 1 }})</small></a>{% endfor %}
+</div>
+<div class="lote fechamento">
+  <form method="post" class="form-linha">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="modelo" value="{{ modelo.id }}">
+    <label>Nome deste modelo<input name="nome" value="{{ modelo.nome }}" required></label>
+    <button class="btn" name="acao" value="renomear">Renomear</button>
+    {% if modelo.id != 1 %}<button class="btn" name="acao" value="{{ 'desativar' if modelo.ativo else 'ativar' }}">{{ 'Desativar' if modelo.ativo else 'Reativar' }}</button>{% endif %}
+  </form>
+  <form method="post" class="form-linha">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="modelo" value="{{ modelo.id }}">
+    <label>Novo modelo<input name="nome" placeholder="Ex.: Lucro Presumido - Serviços" required></label>
+    <label>Começar com<select name="copiar_de"><option value="">vazio</option>{% for m in modelos %}<option value="{{ m.id }}">cópia de {{ m.nome }}</option>{% endfor %}</select></label>
+    <button class="btn primario" name="acao" value="novo_modelo">Criar modelo</button>
+  </form>
+</div>
 <p class="aviso info">Este é um checklist <strong>provisório</strong>. Ajuste os itens para ficar igual ao checklist atual do escritório.<br>
-Alterações aqui valem para todas as empresas a partir da competência <strong>{{ comp|comp }}</strong> (selecionada no topo) e seguintes.
+Cada empresa usa um modelo, escolhido no cadastro dela. Alterações aqui valem para as empresas deste modelo a partir da competência <strong>{{ comp|comp }}</strong> (selecionada no topo) e seguintes.
 As competências anteriores não mudam. Desmarcar "Ativo" remove o item dali em diante.
 Empresas que tiverem editado ou removido um item continuam com a versão delas.</p>
+<h2>Itens de {{ modelo.nome }}</h2>
 <form method="post">
-  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="modelo" value="{{ modelo.id }}">
   <table class="tabela">
     <thead><tr><th class="n">Ordem</th><th>Grupo</th><th>Descrição</th><th>Ativo</th></tr></thead>
     <tbody>
@@ -27,7 +45,7 @@ Empresas que tiverem editado ou removido um item continuam com a versão delas.<
 <h2>Adicionar itens</h2>
 <form method="post" class="form-col">
   <input type="hidden" name="_csrf" value="{{ csrf() }}">
-  <input type="hidden" name="acao" value="adicionar">
+  <input type="hidden" name="acao" value="adicionar"><input type="hidden" name="modelo" value="{{ modelo.id }}">
   <p><small>Um item por linha. Para indicar o grupo, use <code>Grupo;Descrição</code>. Sem ponto e vírgula, usa o grupo abaixo.</small></p>
   <label>Grupo padrão<input name="grupo"></label>
   <textarea name="texto" rows="6" placeholder="Obrigações;Transmitir DIRF"></textarea>

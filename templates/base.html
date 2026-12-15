@@ -29,8 +29,8 @@
       <span class="sub">
         {% if pode('empresas') %}<a href="{{ url_for('admin_empresas') }}">Empresas</a>{% endif %}
         {% if pode('usuarios') %}<a href="{{ url_for('admin_usuarios') }}">Usuários e permissões</a>{% endif %}
-        {% if pode('checklist_modelo') %}<a href="{{ url_for('admin_checklist') }}">Modelo do checklist</a>{% endif %}
-        {% if pode('config_email') %}<a href="{{ url_for('admin_email') }}">E-mail e mensagens prontas</a>{% endif %}
+        {% if pode('checklist_modelo') %}<a href="{{ url_for('admin_checklist') }}">Modelos de checklist</a>{% endif %}
+        {% if pode('config_email') %}<a href="{{ url_for('admin_email') }}">Configuração de e-mail</a>{% endif %}
         {% if pode('backup') %}<a href="{{ url_for('admin_backup') }}">Baixar backup</a>{% endif %}
       </span>
     </span>
@@ -48,6 +48,7 @@
   </form>
   <div class="quem">
     <span>{{ user.nome }}{% if user.perfil!='usuario' %} <small class="tag">{{ PERFIS[user.perfil]|lower }}</small>{% endif %}</span>
+    <a href="{{ url_for('mensagens') }}" title="Mensagens prontas e assinatura de e-mail">Minhas mensagens</a>
     <a href="{{ url_for('trocar_senha') }}">Senha</a>
     <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="_csrf" value="{{ csrf() }}"><button class="link">Sair</button></form>
   </div>

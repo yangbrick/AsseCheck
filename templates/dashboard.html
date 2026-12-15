@@ -48,6 +48,7 @@
     </tbody>
   </table>
 
+  {% if pode('ver_logs') %}
   <h2>Atividade recente <small><a href="{{ url_for('logs') }}">ver todos os logs</a></small></h2>
   <table class="tabela compacta">
     <tbody>
@@ -57,6 +58,7 @@
     {% endfor %}
     </tbody>
   </table>
+  {% endif %}
 
   {% if r.total %}<h2>Minhas empresas</h2>{{ cards(r) }}{% endif %}
 {% else %}

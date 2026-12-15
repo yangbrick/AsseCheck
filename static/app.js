@@ -155,6 +155,7 @@
       guarda();
     }
     function insere(html) { volta(); document.execCommand('insertHTML', false, html); guarda(); }
+    area.addEventListener('focus', function () { document.execCommand('defaultParagraphSeparator', false, 'div'); });
     area.addEventListener('keyup', guarda); area.addEventListener('mouseup', guarda); area.addEventListener('input', guarda);
     ed.querySelectorAll('.ed-barra button[data-cmd]').forEach(function (b) {
       b.addEventListener('mousedown', function (e) { e.preventDefault(); });
@@ -200,6 +201,69 @@
       ass.addEventListener('mousedown', function (e) { e.preventDefault(); });
       ass.addEventListener('click', function () { insere(ed.querySelector('.tpl-assinatura').innerHTML); });
     }
+    // Linhas condicionais: <div class="cond" data-cond="NOME"> (aparece destacado com a etiqueta)
+    function condAtual() {
+      var sel = window.getSelection(), n = sel.rangeCount ? sel.anchorNode : null;
+      while (n && n !== area) { if (n.nodeType === 1 && n.classList.contains('cond')) return n; n = n.parentNode; }
+      return null;
+    }
+    function nomesExistentes() {
+      var vistos = [];
+      document.querySelectorAll('.ed-area .cond').forEach(function (c) {
+        if (vistos.indexOf(c.dataset.cond) < 0) vistos.push(c.dataset.cond);
+      });
+      return vistos;
+    }
+    function pedeNome(atual) {
+      var ex = nomesExistentes();
+      var n = prompt('Nome da condição (ex.: DIFAL, ICMS, IRRF):' + (ex.length ? '\nJá usadas: ' + ex.join(', ') : ''), atual || '');
+      return n === null ? null : n.trim();
+    }
+    function criaCond() {
+      volta();
+      var sel = window.getSelection();
+      if (!sel.rangeCount) return;
+      var r = sel.getRangeAt(0);
+      // separa texto solto em linhas (<div>) para poder envolver linhas inteiras
+      var soltos = [], blocos = /^(DIV|P|UL|OL|H1|H2|H3|BLOCKQUOTE|TABLE)$/;
+      Array.prototype.slice.call(area.childNodes).forEach(function (n) {
+        if (n.nodeType === 3 || (n.nodeType === 1 && !blocos.test(n.tagName))) soltos.push(n);
+        else if (soltos.length) { embrulha(soltos); soltos = []; }
+      });
+      if (soltos.length) embrulha(soltos);
+      function embrulha(lista) {
+        var d = document.createElement('div');
+        area.insertBefore(d, lista[0]);
+        lista.forEach(function (n) { d.appendChild(n); });
+      }
+      var pai = area, dentro = condAtual();
+      if (dentro) pai = dentro;
+      var linhas = Array.prototype.slice.call(pai.children).filter(function (c) { return r.intersectsNode(c); });
+      if (!linhas.length) { alert('Selecione as linhas que devem ficar condicionais.'); return; }
+      var nome = pedeNome('');
+      if (!nome) return;
+      var box = document.createElement('div');
+      box.className = 'cond'; box.dataset.cond = nome;
+      pai.insertBefore(box, linhas[0]);
+      linhas.forEach(function (l) { box.appendChild(l); });
+      guarda();
+    }
+    ed.querySelectorAll('.ed-cond').forEach(function (b) {
+      b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      b.addEventListener('click', function () {
+        if (b.dataset.acao === 'criar') return criaCond();
+        volta();
+        var c = condAtual();
+        if (!c) { alert('Clique dentro de um trecho condicional primeiro.'); return; }
+        if (b.dataset.acao === 'renomear') {
+          var n = pedeNome(c.dataset.cond);
+          if (n) c.dataset.cond = n;
+        } else {
+          while (c.firstChild) c.parentNode.insertBefore(c.firstChild, c);
+          c.parentNode.removeChild(c);
+        }
+      });
+    });
     var form = ed.closest('form');
     if (form) form.addEventListener('submit', function () { campo.value = area.innerHTML; });
   });

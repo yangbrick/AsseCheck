@@ -1,6 +1,30 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.8 - 15/12/2026
+-----------------------
+- Linhas condicionais no e-mail: no modelo, selecione uma ou mais linhas e clique
+  em "Tornar condicional" (ex.: DAS, DIFAL, ICMS). O trecho fica destacado com o
+  nome; dá para editar dentro, renomear e remover a condição. No assunto, use
+  [[SE:DIFAL]] texto [[FIM]]. O mesmo nome pode ser usado em vários lugares.
+- Antes de gerar o rascunho (e ao finalizar a empresa) abre a lista "O que teve
+  nesta competência?": só entram as linhas marcadas, sem sobrar linha em branco.
+  Atalhos: setas navegam, Espaço marca, Enter gera. Campos que só existem numa
+  condição (ex.: {vencimento_difal}) são pedidos só quando ela é marcada.
+  As marcas ficam lembradas por empresa e vêm da competência anterior.
+- Obrigações da empresa (DAS, DIFAL, ICMS, ICMS-ST, ISS, IRRF, CRF, PIS, COFINS,
+  IPI, INSS, FGTS, Exportação): marcadas no cadastro, já vêm marcadas no e-mail.
+  A lista é editável em Cadastros > Empresas.
+- Vários modelos de checklist: crie (vazio ou cópia de outro), renomeie e escolha
+  o modelo no cadastro da empresa, na importação ou em lote. A troca vale da
+  competência selecionada em diante.
+- Mensagens prontas e assinatura por usuário, em "Minhas mensagens" (no topo).
+  Só o administrador cria e edita as mensagens "para todos". A assinatura da
+  configuração vira a padrão de quem não tiver a sua.
+- "Atividade recente" (início) e "Histórico desta competência" (empresa) só
+  aparecem para o administrador e para quem pode ver o log.
+- Letra padrão do e-mail: Arial, tamanho pequeno.
+
 Versão 1.7 - 14/12/2026
 -----------------------
 - Permissões: cadastro de empresas, log e reabertura só valem para o Administrador

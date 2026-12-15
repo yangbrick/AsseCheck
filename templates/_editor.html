@@ -1,4 +1,4 @@
-{% macro editor(nome, conteudo, altura=240, mensagens=None, assinatura=None) %}
+{% macro editor(nome, conteudo, altura=240, mensagens=None, assinatura=None, condicional=False) %}
 <div class="editor" data-nome="{{ nome }}">
   <div class="ed-barra">
     <select data-cmd="fontName" title="Fonte">
@@ -44,6 +44,13 @@
       <button type="button" data-cmd="undo" title="Desfazer">↶</button>
       <button type="button" data-cmd="redo" title="Refazer">↷</button>
     </span>
+    {% if condicional %}
+    <span class="ed-grupo ed-cond-grupo">
+      <button type="button" class="ed-cond" data-acao="criar" title="Selecione uma ou mais linhas e clique para que só entrem no e-mail quando a condição for marcada">⚑ Tornar condicional</button>
+      <button type="button" class="ed-cond" data-acao="renomear" title="Renomear a condição onde está o cursor">Renomear</button>
+      <button type="button" class="ed-cond" data-acao="remover" title="O texto volta a ser normal">Remover condição</button>
+    </span>
+    {% endif %}
     {% if mensagens %}
     <select class="ed-msg" title="Insere o texto no ponto onde está o cursor">
       <option value="">+ Mensagem pronta…</option>
@@ -56,7 +63,7 @@
     <template class="tpl-assinatura">{{ assinatura|safe }}</template>
     {% endif %}
   </div>
-  <div class="ed-area" contenteditable="true" style="min-height: {{ altura }}px">{{ conteudo|safe }}</div>
+  <div class="ed-area {{ 'com-cond' if condicional }}" contenteditable="true" style="min-height: {{ altura }}px">{{ conteudo|safe }}</div>
   <textarea name="{{ nome }}" hidden></textarea>
 </div>
 {% endmacro %}

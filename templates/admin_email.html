@@ -1,22 +1,6 @@
 {% extends "base.html" %}
 {% from "_editor.html" import editor %}
 {% block title %}Configuração de e-mail{% endblock %}
-{% macro campos_msg(msg) %}
-    <div class="form-linha">
-      <label style="flex:2">Título<input name="titulo" value="{{ msg.titulo if msg else '' }}" required placeholder="Ex.: DIFAL"></label>
-      <label>Ordem<input name="ordem" value="{{ msg.ordem if msg else '' }}" size="4"></label>
-    </div>
-    <label class="bloco">Assunto <small>(opcional; ao inserir a mensagem, troca o assunto do e-mail)</small><input name="assunto" value="{{ (msg.assunto or '') if msg else '' }}" placeholder="Ex.: {empresa} - Guia DIFAL {competencia}"></label>
-    <div class="form-linha">
-      <label>Cc<input name="cc" value="{{ (msg.cc or '') if msg else '' }}"></label>
-      <label>Cco<input name="cco" value="{{ (msg.cco or '') if msg else '' }}"></label>
-    </div>
-    {{ editor('corpo_msg', (msg.corpo or '') if msg else '', 120) }}
-    <label class="bloco">Anexos desta mensagem <small>(caminhos, um por linha; mesmas regras dos anexos automáticos)</small>
-      <textarea name="anexos" rows="2" class="largo" placeholder="{pasta}\difal\AAAA\MM-AAAA\DIFAL*.pdf">{{ (msg.anexos or '') if msg else '' }}</textarea></label>
-    <label class="check"><input type="checkbox" name="condicional" value="1" {{ 'checked' if msg and msg.condicional }}> Parte condicional: aparece na tela da empresa em "O que teve nesta competência" e entra no rascunho quando marcada</label>
-    <label class="check"><input type="checkbox" name="auto_anexo" value="1" {{ 'checked' if msg and msg.auto_anexo }}> Incluir sozinha quando encontrar o anexo dela (ex.: achou a guia DIFAL → entra o texto do DIFAL)</label>
-{% endmacro %}
 {% block content %}
 <h1>E-mail</h1>
 <form method="post" class="form-email" autocomplete="off">
@@ -47,13 +31,14 @@
     <label>Cco padrão (cópia oculta)<input name="email_cco" value="{{ cfg.email_cco }}" placeholder="ex.: arquivo@assebel.com.br"></label>
   </div>
   <p class="rot-ed">Texto do e-mail</p>
-  {{ editor('email_corpo', cfg.email_corpo, 200) }}
+  {{ editor('email_corpo', cfg.email_corpo, 200, condicional=True) }}
+  <p class="dica-cond"><small><b>Linhas condicionais:</b> selecione uma ou mais linhas e clique em <b>⚑ Tornar condicional</b> (ex.: DIFAL). Ao gerar o rascunho, aparece a lista "O que teve nesta competência?" e só entram as linhas marcadas, sem deixar linhas em branco. No assunto, use <code>[[SE:DIFAL]] texto [[FIM]]</code>. O mesmo nome pode ser usado em vários lugares, e as obrigações marcadas no cadastro da empresa já vêm marcadas.</small></p>
   <details class="vars"><summary>Variáveis que você pode usar no assunto e nos textos</summary>
     <ul>{% for k, d in VARIAVEIS %}<li><code>{{ '{' ~ k ~ '}' }}</code> {{ d }}</li>{% endfor %}
     <li><code>{partes}</code> onde entram as partes condicionais (DIFAL, IRRF…); sem ela, entram no fim do texto</li></ul>
   </details>
-  <p class="rot-ed">Assinatura <small>(entra no fim de todo rascunho; dá para colar um logo como imagem por endereço)</small></p>
-  {{ editor('email_assinatura', cfg.email_assinatura, 120) }}
+  <p class="rot-ed">Assinatura padrão <small>(de quem não tiver assinatura própria; entra no fim de todo rascunho; dá para colar um logo como imagem por endereço)</small></p>
+  {{ editor('email_assinatura', cfg.email_assinatura, 120, condicional=True) }}
 
   <h2>Anexos automáticos</h2>
   <p><small>Um caminho por linha. Quando o rascunho é criado, o AsseCheck procura esses arquivos e anexa os que encontrar.
@@ -72,26 +57,7 @@
   </div>
 </form>
 
-<h2>Mensagens prontas</h2>
-<p><small>Textos que podem ser inseridos no meio do e-mail, no ponto do cursor (menu "+ Mensagem pronta" do editor), com assunto, Cc, Cco e anexos próprios.
-Marcadas como <b>parte condicional</b>, viram opções na tela da empresa (ex.: teve DIFAL, CRF, IRRF, PIS, COFINS) e entram juntas no mesmo e-mail.</small></p>
-{% for msg in mensagens %}
-<details class="msg-pronta">
-  <summary>{{ msg.titulo }}{% if msg.condicional %} <small class="tag">parte condicional</small>{% endif %}{% if msg.auto_anexo %} <small class="tag">automática pelo anexo</small>{% endif %}</summary>
-  <form method="post" class="form-email">
-    <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="msg_id" value="{{ msg.id }}">
-    {{ campos_msg(msg) }}
-    <div class="acoes"><button class="btn primario" name="acao" value="msg_salvar">Salvar</button>
-      <button class="btn btn-perigo" name="acao" value="msg_excluir" formnovalidate onclick="return confirm('Excluir esta mensagem pronta?')">Excluir</button></div>
-  </form>
-</details>
-{% endfor %}
-<details class="msg-pronta" {{ 'open' if not mensagens }}>
-  <summary>+ Nova mensagem pronta</summary>
-  <form method="post" class="form-email">
-    <input type="hidden" name="_csrf" value="{{ csrf() }}">
-    {{ campos_msg(None) }}
-    <div class="acoes"><button class="btn primario" name="acao" value="msg_nova">Criar</button></div>
-  </form>
-</details>
+<h2>Mensagens prontas e assinaturas</h2>
+<p>Agora ficam em <a href="{{ url_for('mensagens') }}">Minhas mensagens</a>: cada usuário tem as suas e a assinatura dele.
+O administrador também cria as mensagens "para todos". A assinatura acima é a padrão, usada por quem não tiver a sua.</p>
 {% endblock %}

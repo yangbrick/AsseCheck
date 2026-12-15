@@ -194,7 +194,7 @@ main:has(.layout-balao) { max-width: 1720px; }
 .ed-cor:hover { background: #e3e9f1; }
 .ed-cor input { width: 22px; height: 20px; padding: 0; border: none; background: none; margin-left: 2px; cursor: pointer; }
 .ed-marca { color: #e0b800; }
-.ed-area { padding: 12px 14px; outline: none; font-family: Arial, sans-serif; font-size: 14px; line-height: 1.45; overflow-y: auto; max-height: 60vh; }
+.ed-area { padding: 12px 14px; outline: none; font-family: Arial, sans-serif; font-size: small; line-height: 1.45; overflow-y: auto; max-height: 60vh; }
 .ed-area:focus { box-shadow: inset 0 0 0 2px #cfe0f3; }
 .ed-area img { max-width: 100%; }
 .ed-msg, .ed-assinatura { margin-left: auto; }
@@ -219,3 +219,22 @@ textarea.largo { width: 100%; font-family: Consolas, monospace; }
 .partes-email label.check { display: inline-flex; }
 details.vars ul { columns: 2; font-size: 13px; color: var(--cinza); }
 label.check.so-sup { opacity: .9; }
+.abas-modelos { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.abas-modelos .aba { padding: 6px 12px; border: 1px solid var(--borda); border-radius: 6px; background: #fff; color: var(--texto); }
+.abas-modelos .aba.ativa { background: var(--azul); color: #fff; border-color: var(--azul); }
+.abas-modelos .aba.inativo { opacity: .55; }
+.obrigacoes-lista .obr { display: inline-flex; align-items: center; gap: 4px; margin: 2px 8px 2px 0; }
+.caixa-gerar { max-width: 760px; margin: 0 auto; background: #fff; border: 1px solid var(--borda); border-radius: 10px; padding: 18px 22px; }
+.lista-cond { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 14px; margin: 10px 0; }
+.item-cond label.check { padding: 6px 8px; border-radius: 6px; display: flex; }
+.item-cond label.check:focus-within { background: #e3eef9; outline: 2px solid #9cc2e8; }
+.vars-cond label { display: block; font-size: 12px; color: var(--cinza); margin: 2px 0 6px 26px; }
+.vars-cond input { width: 100%; padding: 4px 6px; }
+kbd { border: 1px solid var(--borda); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; font-size: 11px; background: #f6f8fb; }
+/* v1.8: fonte padrão Arial pequena e trechos condicionais */
+.ed-area, .email-corpo { font-family: Arial, sans-serif; font-size: small; }
+.ed-area p { margin: 0 0 .8em; }
+.ed-area .cond { position: relative; background: #fff4d6; border-left: 3px solid #e0a800; padding: 2px 6px 2px 8px; margin: 2px 0; }
+.ed-area .cond::before { content: "SE " attr(data-cond); position: absolute; right: 4px; top: 1px; font-size: 10px; font-weight: 700; color: #8a6500; background: #ffe7a3; border-radius: 3px; padding: 0 4px; pointer-events: none; }
+.ed-area .cond .cond { background: #ffe9b0; }
+.ed-cond-grupo button { color: #8a6500; }

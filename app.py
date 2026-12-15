@@ -28,9 +28,10 @@ from flask import (Flask, Response, abort, flash, g, redirect, render_template,
                    request, send_file, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import condicoes as condicoes_mod
 import simples
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 
 
 # --------------------------------------------------------------------------
@@ -79,6 +80,9 @@ PERM_PADRAO = {
     "supervisor": [p for p, _ in PERMISSOES],
     "usuario": ["lote", "checklist_empresa"],
 }
+
+OBRIGACOES_PADRAO = ["DAS", "DIFAL", "ICMS", "ICMS-ST", "ISS", "IRRF", "CRF (PIS/COFINS/CSLL retidos)", "PIS",
+                     "COFINS", "IPI", "INSS", "FGTS", "Exportação"]
 
 CHECKLIST_PROVISORIO = [
     ("Entradas", "Importar XMLs de notas fiscais de entrada (NF-e/CT-e)"),
@@ -266,6 +270,33 @@ def init_db():
         CREATE TABLE IF NOT EXISTS competencias_fechadas(
           competencia TEXT PRIMARY KEY, fechado_em TEXT, fechado_por INTEGER);""")
     add_cols("emails", ["cco TEXT", "assunto_enviado TEXT", "corpo_enviado TEXT"])
+    # v1.8: vários modelos de checklist, obrigações da empresa, condições do e-mail, mensagens por usuário
+    add_cols("checklist_itens", ["modelo_id INTEGER"])
+    add_cols("usuarios", ["assinatura TEXT"])
+    add_cols("email_mensagens", ["usuario_id INTEGER"])
+    con.executescript("""
+        CREATE TABLE IF NOT EXISTS checklist_modelos(id INTEGER PRIMARY KEY, nome TEXT NOT NULL, ativo INTEGER DEFAULT 1);
+        CREATE TABLE IF NOT EXISTS empresa_modelo(
+          empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+          modelo_id INTEGER NOT NULL, desde TEXT NOT NULL, PRIMARY KEY(empresa_id, desde));
+        CREATE TABLE IF NOT EXISTS obrigacoes(id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE, ordem INTEGER DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS empresa_obrigacao(
+          empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+          obrigacao_id INTEGER NOT NULL REFERENCES obrigacoes(id) ON DELETE CASCADE,
+          PRIMARY KEY(empresa_id, obrigacao_id));
+        CREATE TABLE IF NOT EXISTS tarefa_condicoes(
+          tarefa_id INTEGER NOT NULL REFERENCES tarefas(id) ON DELETE CASCADE,
+          nome TEXT NOT NULL, PRIMARY KEY(tarefa_id, nome));""")
+    if not con.execute("SELECT 1 FROM checklist_modelos").fetchone():
+        con.execute("INSERT INTO checklist_modelos(id, nome) VALUES(1, 'Padrão')")
+    if not con.execute("SELECT 1 FROM obrigacoes").fetchone():
+        for i, nome in enumerate(OBRIGACOES_PADRAO, start=1):
+            con.execute("INSERT INTO obrigacoes(nome, ordem) VALUES(?,?)", (nome, i * 10))
+    if not con.execute("SELECT 1 FROM config WHERE chave='condicoes_v18'").fetchone():
+        # v1.7 marcava "partes" por mensagem; vira condição com o título da mensagem
+        con.execute("INSERT OR IGNORE INTO tarefa_condicoes(tarefa_id, nome) SELECT tp.tarefa_id, m.titulo "
+                    "FROM tarefa_partes tp JOIN email_mensagens m ON m.id=tp.mensagem_id")
+        con.execute("INSERT INTO config(chave, valor) VALUES('condicoes_v18', ?)", (agora(),))
     add_cols("email_mensagens", ["assunto TEXT", "cc TEXT", "cco TEXT", "anexos TEXT",
                                  "condicional INTEGER NOT NULL DEFAULT 0", "auto_anexo INTEGER NOT NULL DEFAULT 0"])
     if not con.execute("SELECT 1 FROM config WHERE chave='permissoes_v16'").fetchone():
@@ -603,9 +634,59 @@ def vigente(alias, c):
 def aplica(e, c):
     """Condição SQL: item `ci` vale para a empresa `e` na competência `c`
     (modelo geral não removido para a empresa + itens próprios da empresa)."""
-    return (f"ci.ativo=1 AND (ci.empresa_id IS NULL OR ci.empresa_id={e}) AND {vigente('ci', c)} AND NOT EXISTS "
+    return (f"ci.ativo=1 AND ((ci.empresa_id IS NULL AND COALESCE(ci.modelo_id, 1)={modelo_sql(e, c)}) "
+            f"OR ci.empresa_id={e}) AND {vigente('ci', c)} AND NOT EXISTS "
             f"(SELECT 1 FROM empresa_item_oculto o WHERE o.empresa_id={e} AND o.item_id=ci.id "
             f"AND {vigente('o', c)})")
+
+
+def modelo_sql(e, c):
+    """Subconsulta: modelo de checklist da empresa `e` na competência `c` (1 = Padrão)."""
+    return (f"COALESCE((SELECT em.modelo_id FROM empresa_modelo em WHERE em.empresa_id={e} AND em.desde<={c} "
+            f"ORDER BY em.desde DESC LIMIT 1), 1)")
+
+
+def modelo_da_empresa(empresa_id, comp):
+    return db().execute(f"SELECT {modelo_sql(':e', ':c')}", {"e": empresa_id, "c": comp}).fetchone()[0]
+
+
+def obrigacoes_lista():
+    return db().execute("SELECT * FROM obrigacoes ORDER BY ordem, nome").fetchall()
+
+
+def obrigacoes_da_empresa(empresa_id):
+    return [r[0] for r in db().execute("SELECT o.nome FROM empresa_obrigacao eo JOIN obrigacoes o ON o.id=eo.obrigacao_id "
+                                       "WHERE eo.empresa_id=? ORDER BY o.ordem, o.nome", (empresa_id,))]
+
+
+def salvar_obrigacoes(empresa_id, ids):
+    validos = {r[0] for r in db().execute("SELECT id FROM obrigacoes")}
+    db().execute("DELETE FROM empresa_obrigacao WHERE empresa_id=?", (empresa_id,))
+    db().executemany("INSERT INTO empresa_obrigacao(empresa_id, obrigacao_id) VALUES(?,?)",
+                     [(empresa_id, i) for i in ids if i in validos])
+
+
+def ids_do_form(campo):
+    return {int(x) for x in request.form.getlist(campo) if x.isdigit()}
+
+
+def definir_modelo(empresa_id, modelo_id, comp):
+    """Troca o modelo da empresa da competência `comp` em diante (anteriores não mudam)."""
+    if modelo_da_empresa(empresa_id, comp) == modelo_id:
+        return False
+    db().execute("DELETE FROM empresa_modelo WHERE empresa_id=? AND desde>=?", (empresa_id, comp))
+    db().execute("INSERT INTO empresa_modelo(empresa_id, modelo_id, desde) VALUES(?,?,?)", (empresa_id, modelo_id, comp))
+    return True
+
+
+def nome_modelo(mid):
+    r = db().execute("SELECT nome FROM checklist_modelos WHERE id=?", (mid,)).fetchone()
+    return r[0] if r else "?"
+
+
+def modelos_checklist(so_ativos=True):
+    return db().execute("SELECT * FROM checklist_modelos" + (" WHERE ativo=1" if so_ativos else "") +
+                        " ORDER BY id").fetchall()
 
 
 def itens_empresa(empresa_id, comp):
@@ -613,9 +694,15 @@ def itens_empresa(empresa_id, comp):
                         {"e": empresa_id, "c": comp}).fetchall()
 
 
-def itens_modelo(comp):
-    return db().execute(f"SELECT ci.* FROM checklist_itens ci WHERE ci.ativo=1 AND ci.empresa_id IS NULL "
-                        f"AND {vigente('ci', ':c')} ORDER BY ci.ordem, ci.id", {"c": comp}).fetchall()
+def itens_modelo(comp, modelo=None):
+    """Itens do modelo `modelo` (None = de todos os modelos, para o lote)."""
+    sql = (f"SELECT ci.*, cm.nome AS modelo_nome FROM checklist_itens ci LEFT JOIN checklist_modelos cm "
+           f"ON cm.id=COALESCE(ci.modelo_id, 1) WHERE ci.ativo=1 AND ci.empresa_id IS NULL AND {vigente('ci', ':c')}")
+    args = {"c": comp}
+    if modelo is not None:
+        sql += " AND COALESCE(ci.modelo_id, 1)=:m"
+        args["m"] = modelo
+    return db().execute(sql + " ORDER BY COALESCE(ci.modelo_id, 1), ci.ordem, ci.id", args).fetchall()
 
 
 def encerrar_item(it, comp):
@@ -644,9 +731,9 @@ def nova_versao_item(it, comp, descricao, grupo):
         return it["id"]
     db().execute("UPDATE checklist_itens SET ate=? WHERE id=?", (comp, it["id"]))
     novo = db().execute(
-        "INSERT INTO checklist_itens(ordem, grupo, descricao, ativo, empresa_id, desde, ate, origem_id) "
-        "VALUES(?,?,?,1,?,?,?,?)",
-        (it["ordem"], grupo, descricao, it["empresa_id"], comp, it["ate"], it["id"])).lastrowid
+        "INSERT INTO checklist_itens(ordem, grupo, descricao, ativo, empresa_id, desde, ate, origem_id, modelo_id) "
+        "VALUES(?,?,?,1,?,?,?,?,?)",
+        (it["ordem"], grupo, descricao, it["empresa_id"], comp, it["ate"], it["id"], it["modelo_id"])).lastrowid
     mover_marcacoes(it["id"], novo, comp)
     # empresas que tinham removido o item antigo continuam sem a versão nova
     for o in db().execute(f"SELECT * FROM empresa_item_oculto o WHERE item_id=? AND (o.ate IS NULL OR o.ate>?)",
@@ -738,7 +825,7 @@ def dashboard():
             "(SELECT 1 FROM usuario_empresa ue JOIN usuarios u ON u.id=ue.usuario_id "
             " WHERE ue.empresa_id=e.id AND u.ativo=1)").fetchone()[0]
         ctx["sem_resp"] = sem_resp
-        ctx["ultimos_logs"] = db().execute(
+        ctx["ultimos_logs"] = [] if not pode("ver_logs") else db().execute(
             "SELECT l.*, u.nome AS usuario, e.nome AS empresa FROM logs l "
             "LEFT JOIN usuarios u ON u.id=l.usuario_id LEFT JOIN empresas e ON e.id=l.empresa_id "
             "ORDER BY l.id DESC LIMIT 15").fetchall()
@@ -809,7 +896,6 @@ def finalizar(t):
                  (inicio, g.user["id"], agora(), g.user["id"], t["id"]))
     log("Finalizou empresa", t["empresa_id"], t["competencia"],
         f"Tempo: {fmt_dur(duracao_seg(inicio, agora()))}")
-    rascunho_ao_finalizar(t)
     return "ok"
 
 
@@ -882,6 +968,9 @@ def tarefa(empresa_id):
                     flash("Ainda há itens pendentes. Marque todos como Feito ou Não se aplica para finalizar.", "erro")
                 elif res == "ok":
                     flash(f"{emp['nome']} finalizada.", "ok")
+                    if cfg_email()["email_auto"] == "1":
+                        db().commit()
+                        return redirect(url_for("gerar_email", empresa_id=empresa_id))
         db().commit()
         return redirect(url_for("tarefa", empresa_id=empresa_id))
 
@@ -910,10 +999,8 @@ def tarefa(empresa_id):
         painel = {"sem_anexos": True}  # balão pede para marcar os anexos
     else:
         painel = None
-    partes_t = db().execute(
-        "SELECT m.id, m.titulo, m.auto_anexo, EXISTS(SELECT 1 FROM tarefa_partes tp WHERE tp.tarefa_id=? "
-        "AND tp.mensagem_id=m.id) AS marcada FROM email_mensagens m WHERE m.condicional=1 ORDER BY m.ordem, m.titulo",
-        (t["id"],)).fetchall()
+    partes_t = [r[0] for r in db().execute("SELECT nome FROM tarefa_condicoes WHERE tarefa_id=? ORDER BY nome",
+                                           (t["id"],))]
     emails_t = db().execute("SELECT m.*, u.nome AS enviado_por_nome FROM emails m LEFT JOIN usuarios u "
                             "ON u.id=m.enviado_por WHERE m.tarefa_id=? ORDER BY m.id", (t["id"],)).fetchall()
     return render_template("tarefa.html", emp=emp, t=t, tf=t_full[0] if t_full else None, itens=itens, s=painel,
@@ -1227,7 +1314,9 @@ def pedir_reabertura(empresa_id):
 
 
 CAMPOS_CADASTRO = [("nome", "Nome"), ("cnpj", "CNPJ"), ("regime", "Regime"), ("anexos", "Anexos do Simples"),
-                   ("exportacao", "Exportação"), ("email", "E-mail"), ("pasta", "Pasta da empresa")]
+                   ("exportacao", "Exportação"), ("email", "E-mail"), ("pasta", "Pasta da empresa"),
+                   ("modelo_id", "Modelo de checklist"), ("obrigacoes", "Obrigações")]
+COLUNAS_EMPRESA = {"nome", "cnpj", "regime", "anexos", "exportacao", "email", "pasta"}
 
 
 def valor_campo(campo, v):
@@ -1235,6 +1324,10 @@ def valor_campo(campo, v):
         return "sim" if str(v) in ("1", "True") else "não"
     if campo == "anexos":
         return (v or "").replace(",", ", ") or "nenhum"
+    if campo == "modelo_id":
+        return nome_modelo(int(v)) if str(v).isdigit() else "—"
+    if campo == "obrigacoes":
+        return ", ".join(v or []) or "nenhuma"
     return v or "—"
 
 
@@ -1253,6 +1346,14 @@ def pedir_cadastro(empresa_id):
                 "anexos": anexos_do_form(), "exportacao": 1 if request.form.get("exportacao") else 0,
                 "email": request.form.get("email", "").strip(), "pasta": request.form.get("pasta", "").strip()}
         mudou = {k: v for k, v in novo.items() if str(v or "") != str(emp[k] or "")}
+        mod = request.form.get("modelo_id", "")
+        if mod.isdigit() and int(mod) != modelo_da_empresa(empresa_id, comp_atual()):
+            mudou["modelo_id"] = int(mod)
+            mudou["_desde"] = comp_atual()
+        nomes_obr = {o["id"]: o["nome"] for o in obrigacoes_lista()}
+        obr = [nomes_obr[i] for i in sorted(ids_do_form("obrigacoes")) if i in nomes_obr]
+        if sorted(obr) != sorted(obrigacoes_da_empresa(empresa_id)):
+            mudou["obrigacoes"] = obr
         validos = {u["id"]: u for u in aprovadores}
         dest = request.form.get("destinatario_id", "")
         d = validos.get(int(dest)) if dest.isdigit() else None
@@ -1266,7 +1367,7 @@ def pedir_cadastro(empresa_id):
                          "criado_em) VALUES(?,?,?,?,?,?)", (empresa_id, g.user["id"], d["id"],
                                                              json.dumps(mudou, ensure_ascii=False), motivo, agora()))
             log("Pediu alteração de cadastro", empresa_id, detalhe=f"Para {d['nome']}: " + "; ".join(
-                f"{dict(CAMPOS_CADASTRO)[k]}: {valor_campo(k, v)}" for k, v in mudou.items()))
+                f"{dict(CAMPOS_CADASTRO)[k]}: {valor_campo(k, v)}" for k, v in mudou.items() if k in dict(CAMPOS_CADASTRO)))
             db().commit()
             flash(f"Pedido enviado para {d['nome']}. A alteração vale quando ele aprovar.", "ok")
             return redirect(url_for("tarefa", empresa_id=empresa_id))
@@ -1274,6 +1375,8 @@ def pedir_cadastro(empresa_id):
                         "ON ud.id=p.destinatario_id WHERE p.empresa_id=? ORDER BY p.id DESC LIMIT 20",
                         (empresa_id,)).fetchall()
     return render_template("pedir_cadastro.html", e=emp, anexos_e=anexos_de(emp), aprovadores=aprovadores,
+                           obrigacoes=obrigacoes_lista(), obr_e=obrigacoes_da_empresa(empresa_id),
+                           modelos=modelos_checklist(), modelo_e=modelo_da_empresa(empresa_id, comp_atual()),
                            meus=meus, CAMPOS=dict(CAMPOS_CADASTRO), valor_campo=valor_campo,
                            STATUS_PEDIDO=STATUS_PEDIDO)
 
@@ -1307,7 +1410,12 @@ def pedidos():
             dados = json.loads(p["dados"] or "{}")
             aprovar = request.form.get("acao") == "aprovar"
             if aprovar:
-                campos = [k for k in dados if k in dict(CAMPOS_CADASTRO)]
+                if "modelo_id" in dados:
+                    definir_modelo(p["empresa_id"], int(dados["modelo_id"]), dados.get("_desde") or comp_atual())
+                if "obrigacoes" in dados:
+                    por_nome = {o["nome"]: o["id"] for o in obrigacoes_lista()}
+                    salvar_obrigacoes(p["empresa_id"], [por_nome[n] for n in dados["obrigacoes"] if n in por_nome])
+                campos = [k for k in dados if k in COLUNAS_EMPRESA]
                 if campos:
                     db().execute(f"UPDATE empresas SET {', '.join(k + '=?' for k in campos)} WHERE id=?",
                                  [dados[k] for k in campos] + [p["empresa_id"]])
@@ -1315,7 +1423,8 @@ def pedidos():
                          "WHERE id=?", ("aprovado" if aprovar else "recusado", resposta, agora(), g.user["id"],
                                         p["id"]))
             log("Aprovou alteração de cadastro" if aprovar else "Recusou alteração de cadastro", p["empresa_id"],
-                detalhe="; ".join(f"{dict(CAMPOS_CADASTRO).get(k, k)}: {valor_campo(k, v)}" for k, v in dados.items())
+                detalhe="; ".join(f"{dict(CAMPOS_CADASTRO).get(k, k)}: {valor_campo(k, v)}" for k, v in dados.items()
+                                  if not k.startswith("_"))
                 + (f" | Resposta: {resposta}" if resposta else ""))
             db().commit()
             flash("Alteração aprovada e aplicada ao cadastro." if aprovar else "Pedido recusado.", "ok")
@@ -1367,8 +1476,18 @@ def pedidos():
                 "(p.destinatario_id=?) DESC, p.id DESC LIMIT 100", (g.user["id"],)).fetchall():
             atual = db().execute("SELECT * FROM empresas WHERE id=?", (r["empresa_id"],)).fetchone()
             dados = json.loads(r["dados"] or "{}")
-            cad.append((r, [(dict(CAMPOS_CADASTRO).get(k, k), valor_campo(k, atual[k] if atual else None),
-                             valor_campo(k, v)) for k, v in dados.items()]))
+            difs = []
+            for k, v in dados.items():
+                if k.startswith("_"):
+                    continue
+                if k == "modelo_id":
+                    antes = modelo_da_empresa(r["empresa_id"], dados.get("_desde") or comp_atual())
+                elif k == "obrigacoes":
+                    antes = obrigacoes_da_empresa(r["empresa_id"])
+                else:
+                    antes = atual[k] if atual else None
+                difs.append((dict(CAMPOS_CADASTRO).get(k, k), valor_campo(k, antes), valor_campo(k, v)))
+            cad.append((r, difs))
     return render_template("pedidos.html", pendentes=pendentes, resolvidos=resolvidos, STATUS_PEDIDO=STATUS_PEDIDO,
                            cad=cad)
 
@@ -1419,6 +1538,7 @@ def lote():
             t = db().execute("SELECT * FROM tarefas WHERE id=?", (t["id"],)).fetchone()
             res = finalizar(t)
             if res == "ok":
+                rascunho_ao_finalizar(db().execute("SELECT * FROM tarefas WHERE id=?", (t["id"],)).fetchone())
                 feitos += 1
             elif res == "pendente":
                 ignorados += 1
@@ -1464,7 +1584,7 @@ def comp_fechada(c):
 
 
 # telas que alteram dados da competência selecionada
-BLOQUEADAS_SE_FECHADA = {"tarefa", "marcar", "faturamento", "editar_itens", "pedir_reabertura", "lote", "partes",
+BLOQUEADAS_SE_FECHADA = {"tarefa", "marcar", "faturamento", "editar_itens", "pedir_reabertura", "lote",
                          "admin_checklist"}
 
 
@@ -1554,9 +1674,9 @@ EMAIL_CFG = ["smtp_host", "smtp_porta", "smtp_seguranca", "smtp_usuario", "smtp_
 EMAIL_PADRAO = {
     "smtp_porta": "587", "smtp_seguranca": "starttls", "email_auto": "1",
     "email_assunto": "{empresa} - Fechamento {competencia}",
-    "email_corpo": "<p>{cumprimento},</p><p>Concluímos o fechamento fiscal da competência "
-                   "<b>{competencia}</b> da empresa <b>{empresa}</b>.</p><p>Seguem em anexo as guias e "
-                   "documentos do período.</p>{partes}",
+    "email_corpo": "<div>{cumprimento},</div><div><br></div><div>Concluímos o fechamento fiscal da competência "
+                   "<b>{competencia}</b> da empresa <b>{empresa}</b>.</div><div>Seguem em anexo as guias e "
+                   "documentos do período.</div>{partes}",
     "email_anexos": "",
 }
 
@@ -1696,49 +1816,131 @@ def junta_enderecos(*listas):
     return "; ".join(out)
 
 
-def partes_do_rascunho(t, emp):
-    """Mensagens condicionais que entram: marcadas na empresa nesta competência, ou automáticas
-    quando o anexo delas existe."""
-    marcadas = {r[0] for r in db().execute("SELECT mensagem_id FROM tarefa_partes WHERE tarefa_id=?", (t["id"],))}
-    saida = []
-    for msg in db().execute("SELECT * FROM email_mensagens WHERE condicional=1 ORDER BY ordem, titulo").fetchall():
-        arqs, _ = acha_arquivos(modelos_mensagem(emp, msg), emp, t["competencia"], f"mensagem: {msg['titulo']}")
-        if msg["id"] in marcadas or (msg["auto_anexo"] and arqs):
-            saida.append((msg, arqs))
-    return saida
+def mensagens_visiveis(condicional=None):
+    """Mensagens prontas que o usuário vê: as de todos e as dele."""
+    sql = "SELECT * FROM email_mensagens WHERE (usuario_id IS NULL OR usuario_id=?)"
+    if condicional is not None:
+        sql += " AND condicional=?"
+    args = [g.user["id"]] + ([1 if condicional else 0] if condicional is not None else [])
+    return db().execute(sql + " ORDER BY usuario_id IS NOT NULL, ordem, titulo", args).fetchall()
 
 
-def novo_rascunho(t, emp):
+def assinatura_do_usuario():
+    a = g.user["assinatura"] if g.get("user") is not None else None
+    return a if (a or "").strip() else cfg_email()["email_assinatura"]
+
+
+def chave_cond(nome):
+    """DIFAL == difal == 'DIFAL (guia)': compara pelo nome antes do parêntese."""
+    return condicoes_mod.normaliza((nome or "").split("(")[0])
+
+
+def condicoes_do_modelo():
     cfg = cfg_email()
+    nomes = condicoes_mod.condicoes(cfg["email_assunto"], cfg["email_corpo"], assinatura_do_usuario())
+    for m in mensagens_visiveis(condicional=True):
+        if chave_cond(m["titulo"]) not in [chave_cond(n) for n in nomes]:
+            nomes.append(m["titulo"])
+    return nomes
+
+
+def condicoes_pre_marcadas(t, emp, nomes):
+    salvas = [r[0] for r in db().execute("SELECT nome FROM tarefa_condicoes WHERE tarefa_id=?", (t["id"],))]
+    if salvas:
+        base = {chave_cond(n) for n in salvas}
+    else:
+        ant = db().execute("SELECT tc.nome FROM tarefa_condicoes tc JOIN tarefas tt ON tt.id=tc.tarefa_id "
+                           "WHERE tt.empresa_id=? AND tt.competencia=(SELECT MAX(t2.competencia) FROM tarefas t2 "
+                           "JOIN tarefa_condicoes c2 ON c2.tarefa_id=t2.id WHERE t2.empresa_id=? AND t2.competencia<?)",
+                           (emp["id"], emp["id"], t["competencia"])).fetchall()
+        base = {chave_cond(r[0]) for r in ant} | {chave_cond(n) for n in obrigacoes_da_empresa(emp["id"])}
+        if emp["exportacao"]:
+            base.add(chave_cond("Exportação"))
+        if anexos_de(emp):
+            base.add("DAS")
+        for m in mensagens_visiveis(condicional=True):
+            if m["auto_anexo"] and acha_arquivos(modelos_mensagem(emp, m), emp, t["competencia"], "")[0]:
+                base.add(chave_cond(m["titulo"]))
+    return [n for n in nomes if chave_cond(n) in base]
+
+
+def variaveis_extras(nomes, v):
+    """Variáveis que não existem no programa ({vencimento_difal}...): por condição e gerais."""
+    conhecidas = set(v) | set(VARS_NO_ENVIO) | {"partes"}
+    cfg = cfg_email()
+    textos = [cfg["email_assunto"], cfg["email_corpo"], assinatura_do_usuario()]
+    textos += [m["corpo"] or "" for m in mensagens_visiveis(condicional=True)]
+    por_cond, dentro = {}, set()
+    for tx in textos:
+        for nome, trecho in condicoes_mod.trechos(tx):
+            for var in re.findall(r"\{(\w+)\}", trecho):
+                if var.lower() not in conhecidas:
+                    por_cond.setdefault(chave_cond(nome), [])
+                    if var.lower() not in por_cond[chave_cond(nome)]:
+                        por_cond[chave_cond(nome)].append(var.lower())
+                    dentro.add(var.lower())
+    for m in mensagens_visiveis(condicional=True):
+        for var in re.findall(r"\{(\w+)\}", m["corpo"] or ""):
+            if var.lower() not in conhecidas:
+                lst = por_cond.setdefault(chave_cond(m["titulo"]), [])
+                if var.lower() not in lst:
+                    lst.append(var.lower())
+                dentro.add(var.lower())
+    gerais = []
+    for tx in textos[:3]:
+        for var in re.findall(r"\{(\w+)\}", tx or ""):
+            if var.lower() not in conhecidas and var.lower() not in dentro and var.lower() not in gerais:
+                gerais.append(var.lower())
+    return {n: por_cond.get(chave_cond(n), []) for n in nomes}, gerais
+
+
+def novo_rascunho(t, emp, marcadas=None, extras=None):
+    cfg = cfg_email()
+    nomes = condicoes_do_modelo()
+    if marcadas is None:
+        marcadas = condicoes_pre_marcadas(t, emp, nomes)
+    chaves = {chave_cond(n) for n in marcadas}
     v = variaveis_email(emp, t["competencia"], t)
+    v.update({k.lower(): x for k, x in (extras or {}).items()})
     v_sem_envio = {k: x for k, x in v.items() if k not in VARS_NO_ENVIO}
     anexos, _ = procura_anexos(emp, t["competencia"])
     cc, cco = cfg["email_cc"], cfg["email_cco"]
-    assunto = cfg["email_assunto"]
-    partes_html = ""
-    partes = partes_do_rascunho(t, emp)
-    for msg, arqs in partes:
+    partes_html, usadas = "", []
+    for msg in mensagens_visiveis(condicional=True):
+        if chave_cond(msg["titulo"]) not in chaves:
+            continue
+        arqs, _ = acha_arquivos(modelos_mensagem(emp, msg), emp, t["competencia"], f"mensagem: {msg['titulo']}")
         partes_html += f'<div class="parte" data-parte="{msg["id"]}">{msg["corpo"] or ""}</div>'
         cc, cco = junta_enderecos(cc, msg["cc"]), junta_enderecos(cco, msg["cco"])
         anexos += [a for a in arqs if a["caminho"] not in [x["caminho"] for x in anexos]]
+        usadas.append(msg["titulo"])
+    # linhas condicionais: comparadas pela mesma chave (DIFAL == difal)
+    marcadas_chave = [n for n in nomes if chave_cond(n) in chaves]
     corpo = cfg["email_corpo"] or ""
     corpo = corpo.replace("{partes}", partes_html) if "{partes}" in corpo else corpo + partes_html
+    corpo = condicoes_mod.processa_html(corpo, marcadas_chave)
     corpo = aplica_vars(corpo, v_sem_envio, escapar=True)
-    if cfg["email_assinatura"]:
-        corpo += '<br><div class="assinatura">' + aplica_vars(cfg["email_assinatura"], v_sem_envio, True) + "</div>"
+    assinatura = assinatura_do_usuario()
+    if assinatura:
+        corpo += '<br><div class="assinatura">' + aplica_vars(
+            condicoes_mod.processa_html(assinatura, marcadas_chave), v_sem_envio, True) + "</div>"
+    assunto = aplica_vars(condicoes_mod.processa_texto(cfg["email_assunto"], marcadas_chave), v_sem_envio)
+    db().execute("DELETE FROM tarefa_condicoes WHERE tarefa_id=?", (t["id"],))
+    db().executemany("INSERT OR IGNORE INTO tarefa_condicoes(tarefa_id, nome) VALUES(?,?)",
+                     [(t["id"], n) for n in marcadas_chave])
     eid = db().execute(
         "INSERT INTO emails(tarefa_id, empresa_id, competencia, para, cc, cco, assunto, corpo, anexos, status, "
         "criado_em, criado_por, atualizado_em, atualizado_por) VALUES(?,?,?,?,?,?,?,?,?, 'rascunho', ?,?,?,?)",
-        (t["id"], emp["id"], t["competencia"], emp["email"] or "", cc, cco, aplica_vars(assunto, v_sem_envio),
-         limpa_html(corpo), json.dumps(anexos, ensure_ascii=False), agora(), g.user["id"], agora(),
-         g.user["id"])).lastrowid
+        (t["id"], emp["id"], t["competencia"], emp["email"] or "", cc, cco, assunto, limpa_html(corpo),
+         json.dumps(anexos, ensure_ascii=False), agora(), g.user["id"], agora(), g.user["id"])).lastrowid
     log("Gerou rascunho de e-mail", emp["id"], t["competencia"],
-        f"{len(anexos)} anexo(s)" + (f"; partes: {', '.join(m['titulo'] for m, _ in partes)}" if partes else "")
+        f"{len(anexos)} anexo(s); teve: {', '.join(marcadas_chave) or 'nenhuma condição'}"
         + ("" if emp["email"] else "; empresa sem e-mail cadastrado"))
     return eid
 
 
 def rascunho_ao_finalizar(t):
+    """Usado no lote (não dá para perguntar): gera com o que já vem marcado."""
     if cfg_email()["email_auto"] != "1":
         return None
     if db().execute("SELECT 1 FROM emails WHERE tarefa_id=? AND status<>'enviado'", (t["id"],)).fetchone():
@@ -1787,7 +1989,7 @@ def enviar_smtp(cfg, para, cc, assunto, corpo_html, anexos, cco=()):
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid()
     msg.set_content(texto_de_html(corpo_html))
-    msg.add_alternative(f'<html><body style="font-family:Arial,sans-serif;font-size:14px">{corpo_html}</body></html>',
+    msg.add_alternative(f'<html><body style="font-family:Arial,sans-serif;font-size:small">{corpo_html}</body></html>',
                         subtype="html")
     for a in anexos:
         with open(a["caminho"], "rb") as fh:
@@ -1844,38 +2046,35 @@ def emails():
     return render_template("emails.html", rows=rows, status=status, todas=todas)
 
 
-@app.route("/empresa/<int:empresa_id>/email", methods=["POST"])
+@app.route("/empresa/<int:empresa_id>/email", methods=["GET", "POST"])
 @login_required
 def gerar_email(empresa_id):
+    """Pergunta o que a empresa teve na competência e gera o rascunho com as linhas certas."""
     emp = db().execute("SELECT * FROM empresas WHERE id=?", (empresa_id,)).fetchone()
     if emp is None:
         abort(404)
     if not pode_acessar(empresa_id):
         abort(403)
     t = get_tarefa(empresa_id, comp_atual())
-    eid = novo_rascunho(t, emp)
-    db().commit()
-    return redirect(url_for("email_editar", eid=eid))
-
-
-@app.route("/empresa/<int:empresa_id>/partes", methods=["POST"])
-@login_required
-def partes(empresa_id):
-    """Marca o que a empresa teve na competência (DIFAL, IRRF...): define as partes do e-mail."""
-    if not pode_acessar(empresa_id):
-        abort(403)
-    t = get_tarefa(empresa_id, comp_atual())
-    validas = {r[0]: r[1] for r in db().execute("SELECT id, titulo FROM email_mensagens WHERE condicional=1")}
-    novas = {int(x) for x in request.form.getlist("partes") if x.isdigit() and int(x) in validas}
-    antes = {r[0] for r in db().execute("SELECT mensagem_id FROM tarefa_partes WHERE tarefa_id=?", (t["id"],))}
-    if novas != antes:
-        db().execute("DELETE FROM tarefa_partes WHERE tarefa_id=?", (t["id"],))
-        db().executemany("INSERT INTO tarefa_partes(tarefa_id, mensagem_id) VALUES(?,?)", [(t["id"], m) for m in novas])
-        log("Marcou partes do e-mail", empresa_id, t["competencia"],
-            ", ".join(validas[m] for m in sorted(novas)) or "nenhuma")
+    nomes = condicoes_do_modelo()
+    v = variaveis_email(emp, t["competencia"], t)
+    por_cond, gerais = variaveis_extras(nomes, v)
+    if request.method == "POST":
+        marcadas = [n for n in nomes if request.form.get("c_" + chave_cond(n))]
+        extras = {}
+        for n in marcadas:
+            for var in por_cond.get(n, []):
+                extras[var] = request.form.get(f"v_{var}", "").strip()
+        for var in gerais:
+            extras[var] = request.form.get(f"v_{var}", "").strip()
+        eid = novo_rascunho(t, emp, marcadas, extras)
         db().commit()
-    flash("Partes do e-mail salvas. Elas entram no próximo rascunho.", "ok")
-    return redirect(url_for("tarefa", empresa_id=empresa_id) + "#email")
+        return redirect(url_for("email_editar", eid=eid))
+    pre = {chave_cond(n) for n in condicoes_pre_marcadas(t, emp, nomes)}
+    return render_template("gerar_email.html", emp=emp, t=t, nomes=nomes, pre=pre, chave=chave_cond,
+                           por_cond=por_cond, gerais=gerais,
+                           ja_tem=db().execute("SELECT COUNT(*) FROM emails WHERE tarefa_id=? AND status<>'enviado'",
+                                               (t["id"],)).fetchone()[0])
 
 
 @app.route("/emails/<int:eid>", methods=["GET", "POST"])
@@ -1971,9 +2170,9 @@ def email_editar(eid):
     msgs = [{"id": r["id"], "titulo": r["titulo"], "corpo": aplica_vars(r["corpo"], v, True),
              "assunto": aplica_vars(r["assunto"], v), "cc": r["cc"] or "", "cco": r["cco"] or "",
              "tem_anexos": bool((modelos_mensagem(emp, r) or "").strip())}
-            for r in db().execute("SELECT * FROM email_mensagens ORDER BY ordem, titulo").fetchall()]
+            for r in mensagens_visiveis()]
     return render_template("email.html", m=m, anexos=anexos, mensagens=msgs,
-                           assinatura=aplica_vars(cfg_email()["email_assinatura"], v, True))
+                           assinatura=aplica_vars(assinatura_do_usuario(), v, True))
 
 
 @app.route("/emails/<int:eid>/anexo/<int:i>")
@@ -2013,32 +2212,6 @@ def admin_email():
                 flash(f"E-mail de teste enviado para {cfg['email_remetente']}.", "ok")
             except Exception as ex:  # noqa: BLE001
                 flash(f"Falhou: {ex}", "erro")
-        elif acao in ("msg_nova", "msg_salvar"):
-            titulo = request.form.get("titulo", "").strip()
-            campos = (titulo, request.form.get("assunto", "").strip(), limpa_html(request.form.get("corpo_msg", "")),
-                      request.form.get("cc", "").strip(), request.form.get("cco", "").strip(),
-                      request.form.get("anexos", "").strip(), 1 if request.form.get("condicional") else 0,
-                      1 if request.form.get("auto_anexo") else 0,
-                      int(request.form.get("ordem")) if (request.form.get("ordem") or "").isdigit() else 0)
-            mid = request.form.get("msg_id", "")
-            if not titulo:
-                flash("Informe o título da mensagem.", "erro")
-            elif acao == "msg_nova":
-                db().execute("INSERT INTO email_mensagens(titulo, assunto, corpo, cc, cco, anexos, condicional, "
-                             "auto_anexo, ordem) VALUES(?,?,?,?,?,?,?,?,?)", campos)
-                log("Criou mensagem pronta de e-mail", detalhe=titulo)
-                flash("Mensagem pronta criada.", "ok")
-            elif mid.isdigit():
-                db().execute("UPDATE email_mensagens SET titulo=?, assunto=?, corpo=?, cc=?, cco=?, anexos=?, "
-                             "condicional=?, auto_anexo=?, ordem=? WHERE id=?", campos + (int(mid),))
-                log("Alterou mensagem pronta de e-mail", detalhe=titulo)
-                flash("Mensagem pronta salva.", "ok")
-        elif acao == "msg_excluir":
-            mid = request.form.get("msg_id", "")
-            if mid.isdigit():
-                db().execute("DELETE FROM email_mensagens WHERE id=?", (int(mid),))
-                log("Excluiu mensagem pronta de e-mail")
-                flash("Mensagem pronta excluída.", "ok")
         db().commit()
         return redirect(url_for("admin_email"))
     cfg = cfg_email()
@@ -2047,8 +2220,63 @@ def admin_email():
     if emp is not None and cfg["email_anexos"]:
         achados, procurados = procura_anexos(emp, comp_atual())
         exemplo = {"empresa": emp["nome"], "procurados": procurados, "achados": achados}
-    msgs = db().execute("SELECT * FROM email_mensagens ORDER BY ordem, titulo").fetchall()
-    return render_template("admin_email.html", cfg=cfg, mensagens=msgs, exemplo=exemplo, VARIAVEIS=VARIAVEIS_AJUDA)
+    return render_template("admin_email.html", cfg=cfg, exemplo=exemplo, VARIAVEIS=VARIAVEIS_AJUDA)
+
+
+@app.route("/mensagens", methods=["GET", "POST"])
+@login_required
+def mensagens():
+    """Mensagens prontas e assinatura de cada usuário. Só o admin cria/edita as "para todos" e as dos outros."""
+    admin = g.user["perfil"] == "admin"
+    eu = g.user["id"]
+    if request.method == "POST":
+        acao = request.form.get("acao", "")
+        mid = request.form.get("msg_id", "")
+        atual = db().execute("SELECT * FROM email_mensagens WHERE id=?", (int(mid),)).fetchone() if mid.isdigit() else None
+        if atual is not None and not (admin or atual["usuario_id"] == eu):
+            abort(403)
+        if acao == "assinatura":
+            db().execute("UPDATE usuarios SET assinatura=? WHERE id=?", (limpa_html(request.form.get("assinatura", "")), eu))
+            log("Alterou a própria assinatura de e-mail")
+            flash("Assinatura salva.", "ok")
+        elif acao in ("msg_nova", "msg_salvar"):
+            titulo = request.form.get("titulo", "").strip()
+            if admin:
+                dono = None if request.form.get("para_todos") else (
+                    atual["usuario_id"] if atual is not None and atual["usuario_id"] else eu)
+            else:
+                dono = eu
+            campos = (titulo, request.form.get("assunto", "").strip(), limpa_html(request.form.get("corpo_msg", "")),
+                      request.form.get("cc", "").strip(), request.form.get("cco", "").strip(),
+                      request.form.get("anexos", "").strip(), 1 if request.form.get("condicional") else 0,
+                      1 if request.form.get("auto_anexo") else 0,
+                      int(request.form.get("ordem")) if (request.form.get("ordem") or "").isdigit() else 0, dono)
+            quem = "para todos" if dono is None else "pessoal"
+            if not titulo:
+                flash("Informe o título da mensagem.", "erro")
+            elif acao == "msg_nova":
+                db().execute("INSERT INTO email_mensagens(titulo, assunto, corpo, cc, cco, anexos, condicional, "
+                             "auto_anexo, ordem, usuario_id) VALUES(?,?,?,?,?,?,?,?,?,?)", campos)
+                log("Criou mensagem pronta de e-mail", detalhe=f"{titulo} ({quem})")
+                flash("Mensagem pronta criada.", "ok")
+            elif atual is not None:
+                db().execute("UPDATE email_mensagens SET titulo=?, assunto=?, corpo=?, cc=?, cco=?, anexos=?, "
+                             "condicional=?, auto_anexo=?, ordem=?, usuario_id=? WHERE id=?", campos + (atual["id"],))
+                log("Alterou mensagem pronta de e-mail", detalhe=f"{titulo} ({quem})")
+                flash("Mensagem pronta salva.", "ok")
+        elif acao == "msg_excluir" and atual is not None:
+            db().execute("DELETE FROM email_mensagens WHERE id=?", (atual["id"],))
+            log("Excluiu mensagem pronta de e-mail", detalhe=atual["titulo"])
+            flash("Mensagem pronta excluída.", "ok")
+        db().commit()
+        return redirect(url_for("mensagens"))
+    sql = "SELECT m.*, u.nome AS dono FROM email_mensagens m LEFT JOIN usuarios u ON u.id=m.usuario_id"
+    if admin:
+        msgs = db().execute(sql + " ORDER BY m.usuario_id IS NOT NULL, u.nome, m.ordem, m.titulo").fetchall()
+    else:
+        msgs = db().execute(sql + " WHERE m.usuario_id IS NULL OR m.usuario_id=? ORDER BY m.usuario_id IS NOT NULL, "
+                                  "m.ordem, m.titulo", (eu,)).fetchall()
+    return render_template("mensagens.html", mensagens=msgs, admin=admin)
 
 
 # --------------------------------------------------------------------------
@@ -2354,12 +2582,35 @@ def admin_empresas():
                 for uid in request.form.getlist("responsaveis"):
                     if uid.isdigit():
                         db().execute("INSERT OR IGNORE INTO usuario_empresa VALUES(?,?)", (int(uid), cur.lastrowid))
+                mod = request.form.get("modelo_id", "1")
+                if mod.isdigit() and int(mod) != 1:
+                    db().execute("INSERT INTO empresa_modelo(empresa_id, modelo_id, desde) VALUES(?,?,'0000-00')",
+                                 (cur.lastrowid, int(mod)))
+                salvar_obrigacoes(cur.lastrowid, ids_do_form("obrigacoes"))
                 log("Criou empresa", cur.lastrowid, detalhe=nome)
                 flash(f"Empresa {nome} criada.", "ok")
         elif acao == "importar":
             n, erros = importar_empresas(request.form.get("texto", ""))
             flash(f"{n} empresa(s) importada(s)/atualizada(s)." + (f" Linhas ignoradas: {erros}" if erros else ""),
                   "ok" if n else "erro")
+        elif acao == "obrigacao_nova":
+            nome = request.form.get("nome_obrigacao", "").strip()
+            if nome and not db().execute("SELECT 1 FROM obrigacoes WHERE nome=?", (nome,)).fetchone():
+                db().execute("INSERT INTO obrigacoes(nome, ordem) VALUES(?, (SELECT COALESCE(MAX(ordem),0)+10 "
+                             "FROM obrigacoes))", (nome,))
+                log("Criou obrigação", detalhe=nome)
+                flash(f"Obrigação {nome} criada.", "ok")
+        elif acao == "obrigacao_salvar":
+            for o in obrigacoes_lista():
+                novo = request.form.get(f"obr_{o['id']}", "").strip()
+                if request.form.get(f"obr_apagar_{o['id']}"):
+                    db().execute("DELETE FROM obrigacoes WHERE id=?", (o["id"],))
+                    log("Apagou obrigação", detalhe=o["nome"])
+                elif novo and novo != o["nome"]:
+                    db().execute("UPDATE obrigacoes SET nome=? WHERE id=?", (novo, o["id"]))
+                    db().execute("UPDATE tarefa_condicoes SET nome=? WHERE nome=?", (novo, o["nome"]))
+                    log("Renomeou obrigação", detalhe=f"{o['nome']} → {novo}")
+            flash("Obrigações salvas.", "ok")
         elif acao == "lote":
             ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()]
             op = request.form.get("op")
@@ -2375,6 +2626,8 @@ def admin_empresas():
                 elif op == "desatribuir" and uid.isdigit():
                     n += db().execute("DELETE FROM usuario_empresa WHERE usuario_id=? AND empresa_id=?",
                                       (int(uid), i)).rowcount
+                elif op == "modelo" and request.form.get("modelo_lote", "").isdigit():
+                    n += 1 if definir_modelo(i, int(request.form.get("modelo_lote")), comp_atual()) else 0
                 elif op == "regime":
                     n += db().execute("UPDATE empresas SET regime=? WHERE id=?",
                                       (request.form.get("regime_lote", "").strip(), i)).rowcount
@@ -2401,8 +2654,16 @@ def admin_empresas():
     sql += " ORDER BY CAST(e.codigo AS INTEGER), e.codigo, e.nome"
     rows = db().execute(sql, args).fetchall()
     usuarios = db().execute("SELECT * FROM usuarios WHERE ativo=1 ORDER BY nome").fetchall()
+    modelo_de = {r[0]: r[1] for r in db().execute(
+        f"SELECT e.id, cm.nome FROM empresas e LEFT JOIN checklist_modelos cm ON cm.id={modelo_sql('e.id', ':c')}",
+        {"c": comp_atual()})}
+    obr_de = {}
+    for r in db().execute("SELECT eo.empresa_id, o.nome FROM empresa_obrigacao eo JOIN obrigacoes o "
+                          "ON o.id=eo.obrigacao_id ORDER BY o.ordem"):
+        obr_de.setdefault(r[0], []).append(r[1])
     return render_template("admin_empresas.html", rows=rows, usuarios=usuarios, q=q, mostrar=mostrar,
-                           ANEXOS=simples.ANEXOS)
+                           ANEXOS=simples.ANEXOS, modelos=modelos_checklist(), obrigacoes=obrigacoes_lista(),
+                           modelo_de=modelo_de, obr_de=obr_de)
 
 
 def importar_empresas(texto):
@@ -2462,6 +2723,11 @@ def admin_empresa(eid):
                       request.form.get("regime", "").strip(), 1 if request.form.get("ativa") else 0, anexos,
                       exportacao, request.form.get("email", "").strip(), request.form.get("pasta", "").strip(), eid))
         db().execute("UPDATE empresas SET anexos_email=? WHERE id=?", (request.form.get("anexos_email", "").strip(), eid))
+        obr_antes = obrigacoes_da_empresa(eid)
+        salvar_obrigacoes(eid, ids_do_form("obrigacoes"))
+        obr_depois = obrigacoes_da_empresa(eid)
+        mod = request.form.get("modelo_id", "")
+        mudou_modelo = mod.isdigit() and definir_modelo(eid, int(mod), comp_atual())
         for msg in db().execute("SELECT id FROM email_mensagens").fetchall():
             val = request.form.get(f"msg_anexos_{msg['id']}")
             if val is None:
@@ -2480,9 +2746,13 @@ def admin_empresa(eid):
         for u in antigos - novos:
             db().execute("DELETE FROM usuario_empresa WHERE usuario_id=? AND empresa_id=?", (u, eid))
         log("Alterou empresa", eid, detalhe=f"{nome}; anexos: {anexos.replace(',', ', ') or 'nenhum'}; "
-            f"exportação: {'sim' if exportacao else 'não'}")
+            f"exportação: {'sim' if exportacao else 'não'}"
+            + (f"; obrigações: {', '.join(obr_depois) or 'nenhuma'}" if obr_antes != obr_depois else "")
+            + (f"; modelo de checklist: {nome_modelo(int(mod))} a partir de {fmt_comp(comp_atual())}"
+               if mudou_modelo else ""))
         db().commit()
-        flash("Empresa salva.", "ok")
+        flash("Empresa salva." + (f" O novo modelo de checklist vale a partir de {fmt_comp(comp_atual())}."
+                                  if mudou_modelo else ""), "ok")
         return redirect(url_for("admin_empresas"))
     usuarios = db().execute(
         "SELECT u.*, EXISTS(SELECT 1 FROM usuario_empresa WHERE empresa_id=? AND usuario_id=u.id) AS marcado "
@@ -2491,7 +2761,9 @@ def admin_empresa(eid):
         "SELECT m.*, em.anexos AS anexos_empresa FROM email_mensagens m LEFT JOIN empresa_mensagem em "
         "ON em.mensagem_id=m.id AND em.empresa_id=? ORDER BY m.ordem, m.titulo", (eid,)).fetchall()
     return render_template("admin_empresa.html", e=e, usuarios=usuarios, ANEXOS=simples.ANEXOS,
-                           anexos_e=anexos_de(e), mensagens=msgs, anexos_gerais=cfg_email()["email_anexos"])
+                           anexos_e=anexos_de(e), mensagens=msgs, anexos_gerais=cfg_email()["email_anexos"],
+                           obrigacoes=obrigacoes_lista(), obr_e=obrigacoes_da_empresa(eid),
+                           modelos=modelos_checklist(), modelo_e=modelo_da_empresa(eid, comp_atual()))
 
 
 @app.route("/admin/checklist", methods=["GET", "POST"])
@@ -2499,11 +2771,48 @@ def admin_empresa(eid):
 def admin_checklist():
     comp = comp_atual()
     a_partir = f" a partir de {fmt_comp(comp)}"
+    modelos = {m["id"]: m for m in modelos_checklist(so_ativos=False)}
+    mid = request.values.get("modelo", "1")
+    mid = int(mid) if mid.isdigit() and int(mid) in modelos else 1
+    nome_m = modelos[mid]["nome"]
     if request.method == "POST":
         acao = request.form.get("acao")
+        if acao == "novo_modelo":
+            nome = request.form.get("nome", "").strip()
+            if not nome:
+                flash("Informe o nome do modelo.", "erro")
+                return redirect(url_for("admin_checklist", modelo=mid))
+            novo = db().execute("INSERT INTO checklist_modelos(nome) VALUES(?)", (nome,)).lastrowid
+            base = request.form.get("copiar_de", "")
+            n = 0
+            if base.isdigit() and int(base) in modelos:
+                for it in itens_modelo(comp, int(base)):
+                    db().execute("INSERT INTO checklist_itens(ordem, grupo, descricao, desde, modelo_id) "
+                                 "VALUES(?,?,?,?,?)", (it["ordem"], it["grupo"], it["descricao"], comp, novo))
+                    n += 1
+            log("Criou modelo de checklist", competencia=comp,
+                detalhe=f"{nome}" + (f" (cópia de {modelos[int(base)]['nome']}, {n} itens)" if n else ""))
+            db().commit()
+            flash(f"Modelo {nome} criado.", "ok")
+            return redirect(url_for("admin_checklist", modelo=novo))
+        if acao == "renomear":
+            nome = request.form.get("nome", "").strip()
+            if nome and nome != nome_m:
+                db().execute("UPDATE checklist_modelos SET nome=? WHERE id=?", (nome, mid))
+                log("Renomeou modelo de checklist", detalhe=f"{nome_m} → {nome}")
+                flash("Modelo renomeado.", "ok")
+            db().commit()
+            return redirect(url_for("admin_checklist", modelo=mid))
+        if acao in ("desativar", "ativar") and mid != 1:
+            db().execute("UPDATE checklist_modelos SET ativo=? WHERE id=?", (1 if acao == "ativar" else 0, mid))
+            log("Desativou modelo de checklist" if acao == "desativar" else "Reativou modelo de checklist",
+                detalhe=nome_m)
+            db().commit()
+            flash("Modelo atualizado.", "ok")
+            return redirect(url_for("admin_checklist", modelo=mid))
         if acao == "salvar":
             mudou = []
-            for it in itens_modelo(comp):
+            for it in itens_modelo(comp, mid):
                 i = it["id"]
                 if f"desc_{i}" not in request.form:
                     continue
@@ -2522,10 +2831,12 @@ def admin_checklist():
                     mudou.append(f"{it['descricao']} → {desc}" if desc != it["descricao"]
                                  else f"{desc}: grupo {grupo}")
             if mudou:
-                log("Alterou modelo do checklist", competencia=comp, detalhe="; ".join(mudou) + a_partir)
+                log("Alterou modelo do checklist", competencia=comp,
+                    detalhe=f"{nome_m}: " + "; ".join(mudou) + a_partir)
             flash(f"Modelo do checklist salvo{a_partir}. Competências anteriores não mudam.", "ok")
         elif acao == "adicionar":
-            prox = db().execute("SELECT COALESCE(MAX(ordem),0) FROM checklist_itens").fetchone()[0]
+            prox = db().execute("SELECT COALESCE(MAX(ordem),0) FROM checklist_itens WHERE COALESCE(modelo_id,1)=?",
+                                (mid,)).fetchone()[0]
             n = 0
             for linha in request.form.get("texto", "").splitlines():
                 linha = linha.strip()
@@ -2538,14 +2849,18 @@ def admin_checklist():
                 if desc:
                     prox += 10
                     n += 1
-                    db().execute("INSERT INTO checklist_itens(ordem, grupo, descricao, desde) VALUES(?,?,?,?)",
-                                 (prox, grupo, desc, comp))
+                    db().execute("INSERT INTO checklist_itens(ordem, grupo, descricao, desde, modelo_id) "
+                                 "VALUES(?,?,?,?,?)", (prox, grupo, desc, comp, mid))
             if n:
-                log("Adicionou itens ao modelo do checklist", competencia=comp, detalhe=f"{n} item(ns){a_partir}")
+                log("Adicionou itens ao modelo do checklist", competencia=comp,
+                    detalhe=f"{nome_m}: {n} item(ns){a_partir}")
             flash(f"{n} item(ns) adicionado(s){a_partir}.", "ok" if n else "erro")
         db().commit()
-        return redirect(url_for("admin_checklist"))
-    return render_template("admin_checklist.html", itens=itens_modelo(comp))
+        return redirect(url_for("admin_checklist", modelo=mid))
+    uso = {r[0]: r[1] for r in db().execute(
+        f"SELECT {modelo_sql('e.id', ':c')} AS m, COUNT(*) FROM empresas e WHERE e.ativa=1 GROUP BY m", {"c": comp})}
+    return render_template("admin_checklist.html", itens=itens_modelo(comp, mid), modelos=list(modelos.values()),
+                           modelo=modelos[mid], uso=uso)
 
 
 @app.route("/admin/backup")

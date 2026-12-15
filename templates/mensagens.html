@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_editor.html" import editor %}
+{% block title %}Minhas mensagens{% endblock %}
+{% macro campos_msg(msg, admin=False) %}
+    {% if admin %}<label class="check"><input type="checkbox" name="para_todos" value="1" {{ 'checked' if msg and msg.usuario_id is none }}> <b>Para todos</b> os usuários (sem marcar, fica só para você)</label>{% endif %}
+    <div class="form-linha">
+      <label style="flex:2">Título<input name="titulo" value="{{ msg.titulo if msg else '' }}" required placeholder="Ex.: DIFAL"></label>
+      <label>Ordem<input name="ordem" value="{{ msg.ordem if msg else '' }}" size="4"></label>
+    </div>
+    <label class="bloco">Assunto <small>(opcional; ao inserir a mensagem, troca o assunto do e-mail)</small><input name="assunto" value="{{ (msg.assunto or '') if msg else '' }}" placeholder="Ex.: {empresa} - Guia DIFAL {competencia}"></label>
+    <div class="form-linha">
+      <label>Cc<input name="cc" value="{{ (msg.cc or '') if msg else '' }}"></label>
+      <label>Cco<input name="cco" value="{{ (msg.cco or '') if msg else '' }}"></label>
+    </div>
+    {{ editor('corpo_msg', (msg.corpo or '') if msg else '', 120, condicional=True) }}
+    <label class="bloco">Anexos desta mensagem <small>(caminhos, um por linha; mesmas regras dos anexos automáticos)</small>
+      <textarea name="anexos" rows="2" class="largo" placeholder="{pasta}\difal\AAAA\MM-AAAA\DIFAL*.pdf">{{ (msg.anexos or '') if msg else '' }}</textarea></label>
+    <label class="check"><input type="checkbox" name="condicional" value="1" {{ 'checked' if msg and msg.condicional }}> Parte condicional: aparece como opção em "O que teve nesta competência?" (com o título dela) e entra no rascunho quando marcada</label>
+    <label class="check"><input type="checkbox" name="auto_anexo" value="1" {{ 'checked' if msg and msg.auto_anexo }}> Incluir sozinha quando encontrar o anexo dela (ex.: achou a guia DIFAL → entra o texto do DIFAL)</label>
+{% endmacro %}
+{% block content %}
+<h1>Mensagens prontas e assinatura</h1>
+
+<h2>Minha assinatura</h2>
+<form method="post" class="form-email">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <p><small>Entra no fim de todo rascunho que você gerar. Em branco, usa a assinatura padrão do escritório.</small></p>
+  {{ editor('assinatura', g.user.assinatura or '', 120) }}
+  <div class="acoes"><button class="btn primario" name="acao" value="assinatura">Salvar assinatura</button></div>
+</form>
+
+<h2>Mensagens prontas</h2>
+<p><small>Textos para inserir no e-mail (menu "+ Mensagem pronta" do editor), com assunto, Cc, Cco e anexos próprios.
+Você vê as suas e as "para todos". {% if admin %}Como administrador, você vê e edita as de todos.{% else %}Só o administrador cria e edita as "para todos".{% endif %}</small></p>
+{% for msg in mensagens %}{% set editavel = admin or msg.usuario_id == g.user.id %}
+<details class="msg-pronta">
+  <summary>{{ msg.titulo }}
+    <small class="tag">{{ 'para todos' if msg.usuario_id is none else ('minha' if msg.usuario_id == g.user.id else 'de ' ~ (msg.dono or '?')) }}</small>
+    {% if msg.condicional %} <small class="tag">parte condicional</small>{% endif %}{% if msg.auto_anexo %} <small class="tag">automática pelo anexo</small>{% endif %}</summary>
+  {% if editavel %}
+  <form method="post" class="form-email">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="msg_id" value="{{ msg.id }}">
+    {{ campos_msg(msg, admin) }}
+    <div class="acoes"><button class="btn primario" name="acao" value="msg_salvar">Salvar</button>
+      <button class="btn btn-perigo" name="acao" value="msg_excluir" formnovalidate onclick="return confirm('Excluir esta mensagem pronta?')">Excluir</button></div>
+  </form>
+  {% else %}
+  <div class="msg-leitura">{{ msg.corpo|safe }}</div>
+  {% endif %}
+</details>
+{% endfor %}
+<details class="msg-pronta" {{ 'open' if not mensagens }}>
+  <summary>+ Nova mensagem pronta</summary>
+  <form method="post" class="form-email">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}">
+    {{ campos_msg(None, admin) }}
+    <div class="acoes"><button class="btn primario" name="acao" value="msg_nova">Criar</button></div>
+  </form>
+</details>
+{% endblock %}

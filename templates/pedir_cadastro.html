@@ -14,6 +14,10 @@
     {% for a, nome in ANEXOS.items() %}<label class="check"><input type="checkbox" name="anexos" value="{{ a }}" {{ 'checked' if a in anexos_e }}> {{ nome }}</label>{% endfor %}
     <label class="check"><input type="checkbox" name="exportacao" {{ 'checked' if e.exportacao }}> Tem receita de exportação</label>
   </fieldset>
+  <label>Modelo de checklist<select name="modelo_id">{% for m in modelos %}<option value="{{ m.id }}" {{ 'selected' if m.id == modelo_e }}>{{ m.nome }}</option>{% endfor %}</select></label>
+  <fieldset><legend>Obrigações / impostos</legend>
+    {% for o in obrigacoes %}<label class="check"><input type="checkbox" name="obrigacoes" value="{{ o.id }}" {{ 'checked' if o.nome in obr_e }}> {{ o.nome }}</label>{% endfor %}
+  </fieldset>
   <label>E-mail da empresa<input name="email" value="{{ e.email or '' }}"></label>
   <label>Pasta da empresa<input name="pasta" value="{{ e.pasta or '' }}"></label>
   <label>Pedir para<select name="destinatario_id" required>
@@ -34,7 +38,7 @@
   <tbody>
   {% for p in meus %}{% set d = p.dados|fromjson %}
     <tr><td class="data">{{ p.criado_em|dt }}</td><td>{{ p.destinatario }}</td>
-      <td><small>{% for k, v in d.items() %}{{ CAMPOS.get(k, k) }}: {{ valor_campo(k, v) }}{{ '; ' if not loop.last }}{% endfor %}</small></td>
+      <td><small>{% for k, v in d.items() if not k.startswith('_') %}{{ CAMPOS.get(k, k) }}: {{ valor_campo(k, v) }}{{ '; ' if not loop.last }}{% endfor %}</small></td>
       <td>{{ STATUS_PEDIDO[p.status] }}</td><td class="det">{{ p.resposta or '' }}</td></tr>
   {% endfor %}
   </tbody>
