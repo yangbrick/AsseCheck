@@ -14,8 +14,16 @@
   <label>Modelo de checklist <small>(a troca vale a partir de {{ comp|comp }}; competências anteriores não mudam)</small>
     <select name="modelo_id">{% for m in modelos %}<option value="{{ m.id }}" {{ 'selected' if m.id == modelo_e }}>{{ m.nome }}</option>{% endfor %}</select></label>
   <fieldset><legend>Obrigações / impostos que a empresa tem</legend>
-    {% for o in obrigacoes %}<label class="check"><input type="checkbox" name="obrigacoes" value="{{ o.id }}" {{ 'checked' if o.nome in obr_e }}> {{ o.nome }}</label>{% endfor %}
-    <small>Já vêm marcadas na janela do e-mail. A lista é editada em Cadastros &gt; Empresas.</small>
+    <small>Já vêm marcadas na janela do e-mail. Em cada imposto marcado dá para pôr os caminhos dos anexos dele:
+    entram no e-mail quando o imposto for marcado na janela "O que teve nesta competência?". A lista é editada em Cadastros &gt; Empresas.</small>
+    <div class="obr-empresa">
+    {% for o in obrigacoes %}
+      <div class="obr-linha {{ 'marcada' if o.nome in obr_e }}">
+        <label class="check"><input type="checkbox" name="obrigacoes" value="{{ o.id }}" {{ 'checked' if o.nome in obr_e }} onchange="this.closest('.obr-linha').classList.toggle('marcada', this.checked)"> {{ o.nome }}</label>
+        <textarea name="obr_anexos_{{ o.id }}" rows="1" placeholder="Anexos de {{ o.nome }} (um caminho por linha), ex.: {pasta}\{{ o.nome|lower }}\AAAA\MM-AAAA\*.pdf">{{ obr_anexos.get(o.id, '') or '' }}</textarea>
+      </div>
+    {% endfor %}
+    </div>
   </fieldset>
   <fieldset><legend>Simples Nacional</legend>
     <small>Marque o(s) anexo(s) em que a empresa fatura. Com anexo marcado, a tela da empresa mostra o balão de faturamento, RBT12 e alíquota.</small>

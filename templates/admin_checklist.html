@@ -22,18 +22,23 @@
 <p class="aviso info">Este é um checklist <strong>provisório</strong>. Ajuste os itens para ficar igual ao checklist atual do escritório.<br>
 Cada empresa usa um modelo, escolhido no cadastro dela. Alterações aqui valem para as empresas deste modelo a partir da competência <strong>{{ comp|comp }}</strong> (selecionada no topo) e seguintes.
 As competências anteriores não mudam. Desmarcar "Ativo" remove o item dali em diante.
-Empresas que tiverem editado ou removido um item continuam com a versão delas.</p>
+Empresas que tiverem editado ou removido um item continuam com a versão delas.<br>
+<b>Imposto no e-mail:</b> quando o item for marcado como Feito, a linha condicional com esse nome (ex.: DIFAL) já vem marcada ao gerar o e-mail.
+<b>Link:</b> endereço de um site (abre numa aba nova) ou de uma pasta do PC (copia o caminho para colar no Explorador).</p>
 <h2>Itens de {{ modelo.nome }}</h2>
 <form method="post">
   <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="modelo" value="{{ modelo.id }}">
   <table class="tabela">
-    <thead><tr><th class="n">Ordem</th><th>Grupo</th><th>Descrição</th><th>Ativo</th></tr></thead>
+    <thead><tr><th class="n">Ordem</th><th>Grupo</th><th>Descrição</th><th title="Marcando este item como Feito, a linha condicional com este nome já vem marcada no e-mail">Imposto no e-mail</th><th>Link <small>(site ou pasta)</small></th><th>Texto do link</th><th>Ativo</th></tr></thead>
     <tbody>
     {% for it in itens %}
       <tr class="{{ 'inativo' if not it.ativo }}">
         <td class="n"><input name="ordem_{{ it.id }}" value="{{ it.ordem }}" size="4"></td>
         <td><input name="grupo_{{ it.id }}" value="{{ it.grupo or '' }}" size="14"></td>
         <td><input name="desc_{{ it.id }}" value="{{ it.descricao }}" class="largo"></td>
+        <td><select name="obr_{{ it.id }}"><option value="">—</option>{% for o in obrigacoes %}<option {{ 'selected' if o.nome == it.obrigacao }}>{{ o.nome }}</option>{% endfor %}{% if it.obrigacao and it.obrigacao not in obrigacoes|map(attribute='nome')|list %}<option selected>{{ it.obrigacao }}</option>{% endif %}</select></td>
+        <td><input name="link_{{ it.id }}" value="{{ it.link or '' }}" size="18" placeholder="site.com.br ou C:\pasta"></td>
+        <td><input name="linktxt_{{ it.id }}" value="{{ it.link_texto or '' }}" size="12"></td>
         <td><input type="checkbox" name="ativo_{{ it.id }}" {{ 'checked' if it.ativo }}></td>
       </tr>
     {% endfor %}

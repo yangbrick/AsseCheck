@@ -1,6 +1,36 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.9 - 16/12/2026
+-----------------------
+- Início interativo: clique em qualquer cartão (pendentes, concluídas, em
+  andamento, não iniciadas, tempo médio) e abre um painel animado com gráfico de
+  rosca e barras. Para o administrador e o supervisor que vê todas, as barras são
+  por pessoa; passando o mouse aparece, por exemplo, "Ana: 6 empresas, 2
+  concluídas, 33,3%". Clicar na barra abre as empresas da pessoa. Para o usuário,
+  as barras são das empresas dele. Clique de novo (ou Esc) para fechar.
+- Reabertura: os rascunhos de e-mail não enviados são excluídos (um novo é gerado
+  ao finalizar de novo). Se o e-mail já foi enviado, a empresa mostra um aviso com
+  a data e quem enviou, sem bloquear nada.
+- Tempo corrigido: conta da primeira marcação até a finalização; numa reabertura
+  soma só o período em que a empresa ficou reaberta, até fechar de novo (o tempo
+  parado entre fechar e reabrir não conta mais). Os tempos já existentes foram
+  recalculados pelos logs.
+- Linhas condicionais: "Tornar condicional" abre um seletor com os impostos das
+  configurações (e os nomes já usados), ou outro nome. Enter numa linha vazia no
+  fim do trecho sai da condição, e sempre fica uma linha normal depois dele.
+  "Remover condição" tira só a linha do cursor (ou as selecionadas); o resto do
+  trecho continua condicional.
+- Itens do checklist ligados a um imposto (Modelos de checklist > "Imposto no
+  e-mail"): marcou o item como Feito, a condição já vem marcada no e-mail.
+- Anexos por imposto no cadastro da empresa: em cada imposto marcado, um ou mais
+  caminhos; entram no e-mail quando o imposto for marcado na janela do e-mail.
+- Links nos itens do checklist (texto + endereço): site abre numa aba nova; pasta
+  do PC copia o caminho para colar no Explorador. No modelo e, por empresa, no
+  botão "link" de cada item ou ao adicionar um item.
+- Cadastro de empresas: botões "Adicionar empresa" e "Importar empresas" acima
+  da lista, abrindo numa janela.
+
 Versão 1.8 - 15/12/2026
 -----------------------
 - Linhas condicionais no e-mail: no modelo, selecione uma ou mais linhas e clique

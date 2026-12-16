@@ -28,10 +28,12 @@ from flask import (Flask, Response, abort, flash, g, redirect, render_template,
                    request, send_file, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from markupsafe import Markup
+
 import condicoes as condicoes_mod
 import simples
 
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 
 
 # --------------------------------------------------------------------------
@@ -297,6 +299,14 @@ def init_db():
         con.execute("INSERT OR IGNORE INTO tarefa_condicoes(tarefa_id, nome) SELECT tp.tarefa_id, m.titulo "
                     "FROM tarefa_partes tp JOIN email_mensagens m ON m.id=tp.mensagem_id")
         con.execute("INSERT INTO config(chave, valor) VALUES('condicoes_v18', ?)", (agora(),))
+    # v1.9: tempo somando só os períodos trabalhados (reabertura conta do reabrir ao novo fechamento),
+    # itens ligados a impostos, links nos itens, anexos por empresa e imposto
+    add_cols("tarefas", ["tempo_acumulado INTEGER", "reaberto_em TEXT"])
+    add_cols("checklist_itens", ["obrigacao TEXT", "link TEXT", "link_texto TEXT"])
+    add_cols("empresa_obrigacao", ["anexos TEXT"])
+    if not con.execute("SELECT 1 FROM config WHERE chave='tempo_v19'").fetchone():
+        migra_tempos(con)
+        con.execute("INSERT INTO config(chave, valor) VALUES('tempo_v19', ?)", (agora(),))
     add_cols("email_mensagens", ["assunto TEXT", "cc TEXT", "cco TEXT", "anexos TEXT",
                                  "condicional INTEGER NOT NULL DEFAULT 0", "auto_anexo INTEGER NOT NULL DEFAULT 0"])
     if not con.execute("SELECT 1 FROM config WHERE chave='permissoes_v16'").fetchone():
@@ -433,9 +443,67 @@ def fmt_dur(seg):
     return f"{m}min"
 
 
+def tempo_seg(t):
+    """Tempo trabalhado na empresa: da primeira marcação até finalizar; numa reabertura soma só
+    o período reaberto → finalizado de novo."""
+    if not t["iniciado_em"]:
+        return None
+    acum = t["tempo_acumulado"]
+    if acum is None:  # tarefa antiga sem o cálculo novo
+        return duracao_seg(t["iniciado_em"], t["finalizado_em"])
+    if t["status"] != "concluida":
+        acum += duracao_seg(t["reaberto_em"] or t["iniciado_em"]) or 0
+    return acum
+
+
+def link_item(it):
+    """Link do item do checklist: site abre numa aba nova; pasta/arquivo do PC copia o caminho."""
+    link = (it["link"] or "").strip() if "link" in it.keys() else ""
+    if not link:
+        return ""
+    texto = htmlmod.escape((it["link_texto"] or "").strip() or link)
+    if re.match(r"^[a-zA-Z]:[\\/]|^\\\\", link) or link.lower().startswith("file:"):
+        cam = htmlmod.escape(link)
+        return Markup(f' <button type="button" class="link-item link-pasta" data-caminho="{cam}" '
+                      f'title="Copia o caminho {cam}: cole no Explorador de Arquivos (Win+E)">📁 {texto}</button>')
+    if not re.match(r"^[a-z][a-z0-9+.-]*://", link, re.I) and not link.lower().startswith("mailto:"):
+        link = "https://" + link
+    return Markup(f' <a class="link-item" href="{htmlmod.escape(link)}" target="_blank" rel="noopener">🔗 {texto}</a>')
+
+
+app.jinja_env.globals["link_item"] = link_item
+app.jinja_env.globals["nomes_obrigacoes"] = lambda: [r[0] for r in db().execute(
+    "SELECT nome FROM obrigacoes ORDER BY ordem, nome")]
+
+
 @app.template_filter("dur")
 def f_dur(t):
-    return fmt_dur(duracao_seg(t["iniciado_em"], t["finalizado_em"]))
+    return fmt_dur(tempo_seg(t))
+
+
+def migra_tempos(con):
+    """Recalcula o tempo das tarefas já existentes pelos logs de início/fim/reabertura."""
+    eventos = {}
+    for r in con.execute("SELECT empresa_id, competencia, acao, criado_em FROM logs WHERE acao IN "
+                         "('Iniciou empresa','Finalizou empresa','Reabriu empresa') ORDER BY id"):
+        eventos.setdefault((r[0], r[1]), []).append((r[2], r[3]))
+    for t in con.execute("SELECT id, empresa_id, competencia, status, iniciado_em, finalizado_em FROM tarefas "
+                         "WHERE iniciado_em IS NOT NULL").fetchall():
+        tid, eid, comp, status, ini, fim = t
+        inicio, acum, reaberto = ini, 0, None
+        for acao, quando in eventos.get((eid, comp), []):
+            if acao == "Reabriu empresa":
+                inicio = reaberto = quando
+            elif acao == "Finalizou empresa" and inicio:
+                acum += duracao_seg(inicio, quando) or 0
+                inicio = None
+        if status == "concluida":
+            if not any(a == "Finalizou empresa" for a, _ in eventos.get((eid, comp), [])):
+                acum = duracao_seg(ini, fim) or 0
+            con.execute("UPDATE tarefas SET tempo_acumulado=?, reaberto_em=NULL WHERE id=?", (acum, tid))
+        else:
+            con.execute("UPDATE tarefas SET tempo_acumulado=?, reaberto_em=? WHERE id=?",
+                        (acum if reaberto else 0, reaberto, tid))
 
 
 @app.context_processor
@@ -659,11 +727,16 @@ def obrigacoes_da_empresa(empresa_id):
                                        "WHERE eo.empresa_id=? ORDER BY o.ordem, o.nome", (empresa_id,))]
 
 
-def salvar_obrigacoes(empresa_id, ids):
+def salvar_obrigacoes(empresa_id, ids, anexos=None):
+    """Marca os impostos da empresa. `anexos` = {obrigacao_id: caminhos}; None mantém os caminhos já salvos."""
     validos = {r[0] for r in db().execute("SELECT id FROM obrigacoes")}
+    antigos = {r[0]: r[1] for r in db().execute("SELECT obrigacao_id, anexos FROM empresa_obrigacao WHERE empresa_id=?",
+                                                (empresa_id,))}
+    if anexos is None:
+        anexos = antigos
     db().execute("DELETE FROM empresa_obrigacao WHERE empresa_id=?", (empresa_id,))
-    db().executemany("INSERT INTO empresa_obrigacao(empresa_id, obrigacao_id) VALUES(?,?)",
-                     [(empresa_id, i) for i in ids if i in validos])
+    db().executemany("INSERT INTO empresa_obrigacao(empresa_id, obrigacao_id, anexos) VALUES(?,?,?)",
+                     [(empresa_id, i, anexos.get(i) or "") for i in ids if i in validos])
 
 
 def ids_do_form(campo):
@@ -731,9 +804,10 @@ def nova_versao_item(it, comp, descricao, grupo):
         return it["id"]
     db().execute("UPDATE checklist_itens SET ate=? WHERE id=?", (comp, it["id"]))
     novo = db().execute(
-        "INSERT INTO checklist_itens(ordem, grupo, descricao, ativo, empresa_id, desde, ate, origem_id, modelo_id) "
-        "VALUES(?,?,?,1,?,?,?,?,?)",
-        (it["ordem"], grupo, descricao, it["empresa_id"], comp, it["ate"], it["id"], it["modelo_id"])).lastrowid
+        "INSERT INTO checklist_itens(ordem, grupo, descricao, ativo, empresa_id, desde, ate, origem_id, modelo_id, "
+        "obrigacao, link, link_texto) VALUES(?,?,?,1,?,?,?,?,?,?,?,?)",
+        (it["ordem"], grupo, descricao, it["empresa_id"], comp, it["ate"], it["id"], it["modelo_id"],
+         it["obrigacao"], it["link"], it["link_texto"])).lastrowid
     mover_marcacoes(it["id"], novo, comp)
     # empresas que tinham removido o item antigo continuam sem a versão nova
     for o in db().execute(f"SELECT * FROM empresa_item_oculto o WHERE item_id=? AND (o.ate IS NULL OR o.ate>?)",
@@ -752,7 +826,7 @@ def ocultar_item(empresa_id, item_id, comp, tipo="removido"):
 def consulta_tarefas(comp, usuario_id=None, status=None, busca=None, ids=None):
     sql = f"""
     SELECT e.id AS empresa_id, e.codigo, e.nome, e.cnpj, e.regime,
-           t.id AS tarefa_id, t.status, t.iniciado_em, t.finalizado_em,
+           t.id AS tarefa_id, t.status, t.iniciado_em, t.finalizado_em, t.tempo_acumulado, t.reaberto_em,
            ui.nome AS iniciado_por_nome, uf.nome AS finalizado_por_nome,
            (SELECT COUNT(*) FROM tarefa_itens ti JOIN checklist_itens ci ON ci.id=ti.item_id
               WHERE ti.tarefa_id=t.id AND ti.status IN ('ok','na') AND {aplica('e.id', 't.competencia')}) AS feitos,
@@ -790,13 +864,13 @@ def resumo(tarefas):
     andam = sum(1 for t in tarefas if t["status"] == "andamento")
     nao = total - concl - andam
     pend = total - concl
-    tempos = [duracao_seg(t["iniciado_em"], t["finalizado_em"]) for t in tarefas
-              if t["status"] == "concluida" and t["iniciado_em"]]
+    tempos = [tempo_seg(t) for t in tarefas if t["status"] == "concluida" and t["iniciado_em"]]
     return {
         "total": total, "concluidas": concl, "andamento": andam, "nao_iniciadas": nao, "pendentes": pend,
         "pct_pendentes": round(pend * 100 / total, 1) if total else 0,
         "pct_concluidas": round(concl * 100 / total, 1) if total else 0,
         "tempo_medio": fmt_dur(sum(tempos) // len(tempos)) if tempos else "",
+        "tempo_medio_seg": sum(tempos) // len(tempos) if tempos else 0,
     }
 
 
@@ -829,6 +903,14 @@ def dashboard():
             "SELECT l.*, u.nome AS usuario, e.nome AS empresa FROM logs l "
             "LEFT JOIN usuarios u ON u.id=l.usuario_id LEFT JOIN empresas e ON e.id=l.empresa_id "
             "ORDER BY l.id DESC LIMIT 15").fetchall()
+    # dados dos gráficos que abrem ao clicar nos cartões
+    graf = {"meu": ctx["r"], "minhas": [
+        {"nome": t["nome"], "status": t["status"], "seg": tempo_seg(t) or 0, "tempo": f_dur(t),
+         "feitos": t["feitos"], "itens": t["n_itens"]} for t in minhas]}
+    if ctx.get("geral"):
+        graf["geral"] = ctx["geral"]
+        graf["equipe"] = [dict(ru, nome=u["nome"], id=u["id"]) for u, ru in ctx["por_usuario"]]
+    ctx["graficos"] = graf
     return render_template("dashboard.html", **ctx)
 
 
@@ -871,8 +953,8 @@ def get_tarefa(empresa_id, comp):
 
 def iniciar(t):
     if t["status"] == "pendente":
-        db().execute("UPDATE tarefas SET status='andamento', iniciado_em=?, iniciado_por=? WHERE id=?",
-                     (agora(), g.user["id"], t["id"]))
+        db().execute("UPDATE tarefas SET status='andamento', iniciado_em=?, iniciado_por=?, tempo_acumulado=0, "
+                     "reaberto_em=NULL WHERE id=?", (agora(), g.user["id"], t["id"]))
         log("Iniciou empresa", t["empresa_id"], t["competencia"])
         return True
     return False
@@ -891,20 +973,28 @@ def finalizar(t):
     if itens_pendentes(t):
         return "pendente"
     inicio = t["iniciado_em"] or agora()
+    periodo = duracao_seg(t["reaberto_em"] or inicio, agora()) or 0
+    total = (t["tempo_acumulado"] or 0) + periodo if t["tempo_acumulado"] is not None or t["reaberto_em"] \
+        else periodo
     db().execute("UPDATE tarefas SET status='concluida', iniciado_em=?, iniciado_por=COALESCE(iniciado_por, ?), "
-                 "finalizado_em=?, finalizado_por=? WHERE id=?",
-                 (inicio, g.user["id"], agora(), g.user["id"], t["id"]))
+                 "finalizado_em=?, finalizado_por=?, tempo_acumulado=?, reaberto_em=NULL WHERE id=?",
+                 (inicio, g.user["id"], agora(), g.user["id"], total, t["id"]))
     log("Finalizou empresa", t["empresa_id"], t["competencia"],
-        f"Tempo: {fmt_dur(duracao_seg(inicio, agora()))}")
+        f"Tempo: {fmt_dur(total)}" + (f" (reaberta: +{fmt_dur(periodo)})" if t["reaberto_em"] else ""))
     return "ok"
 
 
 def reabrir(t, motivo=""):
     if t["status"] != "concluida":
         return False
-    db().execute("UPDATE tarefas SET status='andamento', finalizado_em=NULL, finalizado_por=NULL WHERE id=?",
-                 (t["id"],))
+    acum = tempo_seg(t) or 0
+    db().execute("UPDATE tarefas SET status='andamento', finalizado_em=NULL, finalizado_por=NULL, "
+                 "tempo_acumulado=?, reaberto_em=? WHERE id=?", (acum, agora(), t["id"]))
     log("Reabriu empresa", t["empresa_id"], t["competencia"], motivo or None)
+    # rascunhos não enviados saem (serão gerados de novo ao finalizar); enviados ficam e geram aviso
+    apagados = db().execute("DELETE FROM emails WHERE tarefa_id=? AND status<>'enviado'", (t["id"],)).rowcount
+    if apagados:
+        log("Excluiu rascunho de e-mail na reabertura", t["empresa_id"], t["competencia"], f"{apagados} rascunho(s)")
     return True
 
 
@@ -1226,23 +1316,33 @@ def editar_itens(empresa_id):
                                  "AND (empresa_id IS NULL OR empresa_id=?)", (grupo, empresa_id)).fetchone()[0]
             if not ordem:
                 ordem = db().execute("SELECT COALESCE(MAX(ordem),0) FROM checklist_itens").fetchone()[0] + 10
-            db().execute("INSERT INTO checklist_itens(ordem, grupo, descricao, empresa_id, desde) VALUES(?,?,?,?,?)",
-                         (ordem + 1, grupo, desc, empresa_id, comp))
+            db().execute("INSERT INTO checklist_itens(ordem, grupo, descricao, empresa_id, desde, link, link_texto) "
+                         "VALUES(?,?,?,?,?,?,?)", (ordem + 1, grupo, desc, empresa_id, comp,
+                                                  request.form.get("link", "").strip(),
+                                                  request.form.get("link_texto", "").strip()))
             log("Adicionou item ao checklist da empresa", empresa_id, comp, f"{grupo}: {desc}{a_partir}")
             flash(f"Item adicionado ao checklist desta empresa{a_partir}.", "ok")
     elif acao == "editar":
-        desc = request.form.get("descricao", "").strip()
-        if not desc or desc == it["descricao"]:
+        desc = request.form.get("descricao", "").strip() or it["descricao"]
+        link = request.form.get("link", it["link"] or "").strip()
+        link_texto = request.form.get("link_texto", it["link_texto"] or "").strip()
+        mudou_link = (link, link_texto) != ((it["link"] or ""), (it["link_texto"] or ""))
+        if desc == it["descricao"] and not mudou_link:
             return redirect(url_for("tarefa", empresa_id=empresa_id))
         if it["empresa_id"]:
-            nova_versao_item(it, comp, desc, it["grupo"])
-        else:  # item do modelo geral: a empresa passa a ter uma cópia própria com o novo texto
+            iid_novo = nova_versao_item(it, comp, desc, it["grupo"]) if desc != it["descricao"] else it["id"]
+            db().execute("UPDATE checklist_itens SET link=?, link_texto=? WHERE id=?", (link, link_texto, iid_novo))
+        else:  # item do modelo geral: a empresa passa a ter uma cópia própria com o novo texto/link
             ocultar_item(empresa_id, it["id"], comp, "editado")
             novo = db().execute(
-                "INSERT INTO checklist_itens(ordem, grupo, descricao, empresa_id, desde, origem_id) "
-                "VALUES(?,?,?,?,?,?)", (it["ordem"], it["grupo"], desc, empresa_id, comp, it["id"])).lastrowid
+                "INSERT INTO checklist_itens(ordem, grupo, descricao, empresa_id, desde, origem_id, obrigacao, link, "
+                "link_texto) VALUES(?,?,?,?,?,?,?,?,?)", (it["ordem"], it["grupo"], desc, empresa_id, comp, it["id"],
+                                                         it["obrigacao"], link, link_texto)).lastrowid
             mover_marcacoes(it["id"], novo, comp, empresa_id)
-        log("Editou item do checklist da empresa", empresa_id, comp, f"{it['descricao']} → {desc}{a_partir}")
+        det = f"{it['descricao']} → {desc}" if desc != it["descricao"] else desc
+        if mudou_link:
+            det += f"; link: {link_texto + ' = ' if link_texto else ''}{link or 'nenhum'}"
+        log("Editou item do checklist da empresa", empresa_id, comp, det + a_partir)
         flash(f"Item alterado{a_partir}. Competências anteriores não mudam.", "ok")
     elif acao == "remover":
         if it["empresa_id"]:
@@ -1644,7 +1744,7 @@ def relatorio():
     for t in tarefas:
         if t["status"] != "concluida" or not t["iniciado_em"]:
             continue
-        seg = duracao_seg(t["iniciado_em"], t["finalizado_em"])
+        seg = tempo_seg(t)
         u = por_usuario.setdefault(t["finalizado_por_nome"] or "—", [])
         u.append(seg)
     linhas_u = sorted(({"nome": n, "qtd": len(v), "total": fmt_dur(sum(v)), "medio": fmt_dur(sum(v) // len(v)),
@@ -1657,8 +1757,7 @@ def relatorio():
              "Tempo (minutos)"],
             [[t["codigo"], t["nome"], STATUS_TAREFA[t["status"]], f_dt(t["iniciado_em"]), t["iniciado_por_nome"],
               f_dt(t["finalizado_em"]), t["finalizado_por_nome"], f_dur(t),
-              (duracao_seg(t["iniciado_em"], t["finalizado_em"]) // 60) if t["iniciado_em"] and t["finalizado_em"]
-              else ""] for t in tarefas])
+              (tempo_seg(t) // 60) if t["iniciado_em"] and t["finalizado_em"] else ""] for t in tarefas])
     return render_template("relatorio.html", tarefas=tarefas, r=resumo(tarefas), por_usuario=linhas_u,
                            fechada=comp_fechada(comp))
 
@@ -1861,7 +1960,26 @@ def condicoes_pre_marcadas(t, emp, nomes):
         for m in mensagens_visiveis(condicional=True):
             if m["auto_anexo"] and acha_arquivos(modelos_mensagem(emp, m), emp, t["competencia"], "")[0]:
                 base.add(chave_cond(m["titulo"]))
+    base |= {chave_cond(n) for n in impostos_dos_itens(t)}
     return [n for n in nomes if chave_cond(n) in base]
+
+
+def impostos_dos_itens(t):
+    """Impostos ligados a itens do checklist marcados como Feito nesta competência."""
+    return [r[0] for r in db().execute(
+        "SELECT DISTINCT ci.obrigacao FROM tarefa_itens ti JOIN checklist_itens ci ON ci.id=ti.item_id "
+        "WHERE ti.tarefa_id=? AND ti.status='ok' AND COALESCE(ci.obrigacao,'')<>''", (t["id"],))]
+
+
+def anexos_obrigacoes(emp, comp, chaves):
+    """Anexos que a empresa definiu para cada imposto, só dos impostos marcados no e-mail."""
+    achados = []
+    for r in db().execute("SELECT o.nome, eo.anexos FROM empresa_obrigacao eo JOIN obrigacoes o ON o.id=eo.obrigacao_id "
+                          "WHERE eo.empresa_id=? AND COALESCE(eo.anexos,'')<>''", (emp["id"],)):
+        if chave_cond(r[0]) in chaves:
+            arqs, _ = acha_arquivos(r[1], emp, comp, f"imposto: {r[0]}")
+            achados += arqs
+    return achados
 
 
 def variaveis_extras(nomes, v):
@@ -1914,6 +2032,8 @@ def novo_rascunho(t, emp, marcadas=None, extras=None):
         cc, cco = junta_enderecos(cc, msg["cc"]), junta_enderecos(cco, msg["cco"])
         anexos += [a for a in arqs if a["caminho"] not in [x["caminho"] for x in anexos]]
         usadas.append(msg["titulo"])
+    anexos += [a for a in anexos_obrigacoes(emp, t["competencia"], chaves)
+               if a["caminho"] not in [x["caminho"] for x in anexos]]
     # linhas condicionais: comparadas pela mesma chave (DIFAL == difal)
     marcadas_chave = [n for n in nomes if chave_cond(n) in chaves]
     corpo = cfg["email_corpo"] or ""
@@ -2724,7 +2844,8 @@ def admin_empresa(eid):
                       exportacao, request.form.get("email", "").strip(), request.form.get("pasta", "").strip(), eid))
         db().execute("UPDATE empresas SET anexos_email=? WHERE id=?", (request.form.get("anexos_email", "").strip(), eid))
         obr_antes = obrigacoes_da_empresa(eid)
-        salvar_obrigacoes(eid, ids_do_form("obrigacoes"))
+        salvar_obrigacoes(eid, ids_do_form("obrigacoes"),
+                          {o["id"]: request.form.get(f"obr_anexos_{o['id']}", "").strip() for o in obrigacoes_lista()})
         obr_depois = obrigacoes_da_empresa(eid)
         mod = request.form.get("modelo_id", "")
         mudou_modelo = mod.isdigit() and definir_modelo(eid, int(mod), comp_atual())
@@ -2763,6 +2884,8 @@ def admin_empresa(eid):
     return render_template("admin_empresa.html", e=e, usuarios=usuarios, ANEXOS=simples.ANEXOS,
                            anexos_e=anexos_de(e), mensagens=msgs, anexos_gerais=cfg_email()["email_anexos"],
                            obrigacoes=obrigacoes_lista(), obr_e=obrigacoes_da_empresa(eid),
+                           obr_anexos={r[0]: r[1] for r in db().execute(
+                               "SELECT obrigacao_id, anexos FROM empresa_obrigacao WHERE empresa_id=?", (eid,))},
                            modelos=modelos_checklist(), modelo_e=modelo_da_empresa(eid, comp_atual()))
 
 
@@ -2826,6 +2949,15 @@ def admin_checklist():
                     continue
                 if ordem != it["ordem"]:
                     db().execute("UPDATE checklist_itens SET ordem=? WHERE id=?", (ordem, i))
+                extra = (request.form.get(f"obr_{i}", it["obrigacao"] or "").strip(),
+                         request.form.get(f"link_{i}", it["link"] or "").strip(),
+                         request.form.get(f"linktxt_{i}", it["link_texto"] or "").strip())
+                if extra != ((it["obrigacao"] or ""), (it["link"] or ""), (it["link_texto"] or "")):
+                    db().execute("UPDATE checklist_itens SET obrigacao=?, link=?, link_texto=? WHERE id=?", extra + (i,))
+                    mudou.append(f"{it['descricao']}: " + "; ".join(
+                        x for x in [f"imposto {extra[0] or 'nenhum'}" if extra[0] != (it["obrigacao"] or "") else "",
+                                    f"link {extra[1] or 'nenhum'}" if extra[1:] != ((it["link"] or ""),
+                                                                                  (it["link_texto"] or "")) else ""] if x))
                 if desc != it["descricao"] or grupo != (it["grupo"] or ""):
                     nova_versao_item(it, comp, desc, grupo)
                     mudou.append(f"{it['descricao']} → {desc}" if desc != it["descricao"]
@@ -2860,7 +2992,7 @@ def admin_checklist():
     uso = {r[0]: r[1] for r in db().execute(
         f"SELECT {modelo_sql('e.id', ':c')} AS m, COUNT(*) FROM empresas e WHERE e.ativa=1 GROUP BY m", {"c": comp})}
     return render_template("admin_checklist.html", itens=itens_modelo(comp, mid), modelos=list(modelos.values()),
-                           modelo=modelos[mid], uso=uso)
+                           modelo=modelos[mid], uso=uso, obrigacoes=obrigacoes_lista())
 
 
 @app.route("/admin/backup")

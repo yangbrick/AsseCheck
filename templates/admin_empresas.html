@@ -2,6 +2,10 @@
 {% block title %}Cadastro de empresas{% endblock %}
 {% block content %}
 <h1>Cadastro de empresas</h1>
+<div class="barra-botoes">
+  <button type="button" class="btn primario" onclick="abreJanela('dlg-nova')">+ Adicionar empresa</button>
+  <button type="button" class="btn" onclick="abreJanela('dlg-importar')">⇪ Importar empresas</button>
+</div>
 
 <form method="get" class="filtros">
   <input name="q" value="{{ q }}" placeholder="Buscar nome, código ou CNPJ">
@@ -55,9 +59,9 @@
 
 <datalist id="regimes"><option>Simples Nacional</option><option>Lucro Presumido</option><option>Lucro Real</option><option>MEI</option><option>Imune/Isenta</option></datalist>
 
-<div class="duas-colunas">
+<dialog id="dlg-nova" class="janela">
   <section>
-    <h2>Nova empresa</h2>
+    <h2>Adicionar empresa <button type="button" class="fechar" onclick="fechaJanela(this)" title="Fechar">✕</button></h2>
     <form method="post" class="form-col">
       <input type="hidden" name="_csrf" value="{{ csrf() }}">
       <input type="hidden" name="acao" value="nova">
@@ -80,8 +84,10 @@
       <button class="btn primario">Criar</button>
     </form>
   </section>
+</dialog>
+<dialog id="dlg-importar" class="janela">
   <section>
-    <h2>Importar em lote</h2>
+    <h2>Importar empresas <button type="button" class="fechar" onclick="fechaJanela(this)" title="Fechar">✕</button></h2>
     <form method="post" class="form-col">
       <input type="hidden" name="_csrf" value="{{ csrf() }}">
       <input type="hidden" name="acao" value="importar">
@@ -92,7 +98,7 @@
       <button class="btn primario">Importar</button>
     </form>
   </section>
-</div>
+</dialog>
 
 <h2>Lista de obrigações / impostos</h2>
 <p><small>Aparecem no cadastro de cada empresa. As marcadas na empresa já vêm marcadas na janela "O que teve nesta competência" do e-mail,

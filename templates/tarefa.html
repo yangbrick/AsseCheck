@@ -15,6 +15,12 @@
   <span>Checklist: <strong id="progresso">{{ tf.feitos if tf else 0 }}/{{ tf.n_itens if tf else itens|length }}</strong></span>
 </div>
 
+{% set enviados = emails_t|selectattr('status', 'equalto', 'enviado')|list %}
+{% if enviados and t.status != 'concluida' %}
+<div class="aviso info">✉ Atenção: o e-mail desta competência já foi enviado ao cliente
+  ({% for m in enviados %}{{ m.enviado_em|dt }}{{ ' por ' ~ m.enviado_por_nome if m.enviado_por_nome }}{{ ', ' if not loop.last }}{% endfor %}).
+  A empresa foi reaberta: se mudar algo, pode ser preciso mandar um novo e-mail. <a href="#email">Ver e-mails</a></div>
+{% endif %}
 {% set fechada = t.status == 'concluida' %}
 {% if s %}<div class="layout-balao"><div class="conteudo">{% endif %}
 {% set edita = pode('checklist_empresa') and not fechada %}
@@ -35,7 +41,7 @@
       {% set m = marcados.get(it.id) %}
       {% set st = m.status if m else 'pendente' %}
       <tr class="item {{ st }}" data-item="{{ it.id }}">
-        <td><span class="desc">{{ it.descricao }}</span>{% if it.empresa_id %} <small class="tag">só desta empresa</small>{% endif %}</td>
+        <td><span class="desc">{{ it.descricao }}</span>{{ link_item(it) }}{% if it.empresa_id %} <small class="tag">só desta empresa</small>{% endif %}</td>
         <td class="opcoes">
           {% for k, v in STATUS_ITEM.items() %}
           <label class="op op-{{ k }}"><input type="radio" name="st_{{ it.id }}" value="{{ k }}" {{ 'checked' if st==k }} {{ 'disabled' if fechada }}> {{ v }}</label>
@@ -46,6 +52,7 @@
         {% if edita %}
         <td class="nowrap">
           <button type="button" class="link" onclick="editarItem({{ it.id }}, this)" title="Editar o texto deste item">editar</button> ·
+          <button type="button" class="link" onclick="linkItem({{ it.id }}, {{ (it.link or '')|tojson|forceescape }}, {{ (it.link_texto or '')|tojson|forceescape }})" title="Pôr um link (site ou pasta do PC) neste item">link</button> ·
           <button class="link remover" formaction="{{ url_for('editar_itens', empresa_id=emp.id, acao='remover', item_id=it.id) }}"
              formnovalidate onclick="return confirm('Remover este item do checklist desta empresa a partir de {{ comp|comp }}?\n\n{{ it.descricao|replace("'", "") }}')" title="Remover item desta empresa">remover</button>
         </td>
@@ -76,6 +83,7 @@
   <input type="hidden" name="acao" value="editar">
   <input type="hidden" name="item_id">
   <input type="hidden" name="descricao">
+  <input type="hidden" name="link" disabled><input type="hidden" name="link_texto" disabled>
 </form>
 <p><small>Adicionar, editar ou remover itens vale para esta empresa a partir de <strong>{{ comp|comp }}</strong> e para as competências seguintes. As competências anteriores não mudam.</small></p>
 <div class="duas-colunas">
@@ -86,6 +94,8 @@
       <input type="hidden" name="acao" value="adicionar">
       <label>Grupo<input name="grupo" list="grupos" placeholder="Outros" size="12"></label>
       <label style="flex:1">Descrição<input name="descricao" required></label>
+      <label>Link <small>(opcional)</small><input name="link" placeholder="site.com.br ou C:\pasta" size="16"></label>
+      <label>Texto do link<input name="link_texto" placeholder="Ex.: Portal SEFAZ" size="12"></label>
       <button class="btn">Adicionar</button>
     </form>
     <datalist id="grupos">{% for gr in grupos %}<option>{{ gr }}</option>{% endfor %}</datalist>

@@ -3,18 +3,19 @@
 {% block content %}
 <h1>Olá, {{ user.nome.split(' ')[0] }} <small>competência {{ comp|comp }}</small></h1>
 
-{% macro cards(r) %}
-<div class="cards">
-  <div class="card destaque">
+{% macro cards(r, escopo) %}
+<div class="cards cards-interativos" data-escopo="{{ escopo }}">
+  <button type="button" class="card destaque" data-metrica="pendentes" title="Clique para ver o gráfico">
     <div class="num">{{ r.pendentes }}</div>
     <div class="rot">empresas pendentes</div>
     <div class="pct">{{ r.pct_pendentes|string|replace('.', ',') }}% do total de {{ r.total }}</div>
-  </div>
-  <div class="card"><div class="num">{{ r.concluidas }}</div><div class="rot">concluídas</div><div class="pct">{{ r.pct_concluidas|string|replace('.', ',') }}%</div></div>
-  <div class="card"><div class="num">{{ r.andamento }}</div><div class="rot">em andamento</div></div>
-  <div class="card"><div class="num">{{ r.nao_iniciadas }}</div><div class="rot">não iniciadas</div></div>
-  <div class="card"><div class="num pequeno">{{ r.tempo_medio or '—' }}</div><div class="rot">tempo médio por empresa</div></div>
+  </button>
+  <button type="button" class="card" data-metrica="concluidas" title="Clique para ver o gráfico"><div class="num">{{ r.concluidas }}</div><div class="rot">concluídas</div><div class="pct">{{ r.pct_concluidas|string|replace('.', ',') }}%</div></button>
+  <button type="button" class="card" data-metrica="andamento" title="Clique para ver o gráfico"><div class="num">{{ r.andamento }}</div><div class="rot">em andamento</div></button>
+  <button type="button" class="card" data-metrica="nao_iniciadas" title="Clique para ver o gráfico"><div class="num">{{ r.nao_iniciadas }}</div><div class="rot">não iniciadas</div></button>
+  <button type="button" class="card" data-metrica="tempo" title="Clique para ver o gráfico"><div class="num pequeno">{{ r.tempo_medio or '—' }}</div><div class="rot">tempo médio por empresa</div></button>
 </div>
+<div class="painel-grafico" data-escopo="{{ escopo }}" hidden><div class="painel-dentro"></div></div>
 <div class="barra grande" title="{{ r.pct_concluidas }}% concluído"><span style="width: {{ r.pct_concluidas }}%"></span></div>
 {% endmacro %}
 
@@ -28,7 +29,7 @@
 
 {% if geral %}
   <h2>Escritório (todas as empresas)</h2>
-  {{ cards(geral) }}
+  {{ cards(geral, 'geral') }}
   {% if sem_resp %}<p class="aviso erro">{{ sem_resp }} empresa(s) ativa(s) sem responsável. <a href="{{ url_for('admin_empresas', mostrar='sem_resp') }}">Atribuir agora</a></p>{% endif %}
 
   <h2>Andamento por usuário</h2>
@@ -60,9 +61,9 @@
   </table>
   {% endif %}
 
-  {% if r.total %}<h2>Minhas empresas</h2>{{ cards(r) }}{% endif %}
+  {% if r.total %}<h2>Minhas empresas</h2>{{ cards(r, 'meu') }}{% endif %}
 {% else %}
-  {{ cards(r) }}
+  {{ cards(r, 'meu') }}
   <h2>Próximas pendentes <small><a href="{{ url_for('empresas', status='pendentes') }}">ver todas</a></small></h2>
   <table class="tabela">
     <thead><tr><th>Cód.</th><th>Empresa</th><th>Status</th><th>Checklist</th><th>Tempo</th></tr></thead>
@@ -79,4 +80,7 @@
     </tbody>
   </table>
 {% endif %}
+<div id="dica-grafico" class="dica-grafico" hidden></div>
+<script id="dados-graficos" type="application/json">{{ graficos|tojson }}</script>
+<script src="{{ url_for('static', filename='graficos.js') }}?v={{ VERSION }}"></script>
 {% endblock %}

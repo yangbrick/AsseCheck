@@ -1,5 +1,5 @@
 {% macro editor(nome, conteudo, altura=240, mensagens=None, assinatura=None, condicional=False) %}
-<div class="editor" data-nome="{{ nome }}">
+<div class="editor" data-nome="{{ nome }}"{% if condicional %} data-obrigacoes="{{ nomes_obrigacoes()|tojson|forceescape }}"{% endif %}>
   <div class="ed-barra">
     <select data-cmd="fontName" title="Fonte">
       <option value="">Fonte</option><option>Arial</option><option>Calibri</option><option>Georgia</option>
@@ -48,7 +48,7 @@
     <span class="ed-grupo ed-cond-grupo">
       <button type="button" class="ed-cond" data-acao="criar" title="Selecione uma ou mais linhas e clique para que só entrem no e-mail quando a condição for marcada">⚑ Tornar condicional</button>
       <button type="button" class="ed-cond" data-acao="renomear" title="Renomear a condição onde está o cursor">Renomear</button>
-      <button type="button" class="ed-cond" data-acao="remover" title="O texto volta a ser normal">Remover condição</button>
+      <button type="button" class="ed-cond" data-acao="remover" title="Só as linhas selecionadas (ou a linha do cursor) deixam de ser condicionais">Remover condição</button>
     </span>
     {% endif %}
     {% if mensagens %}

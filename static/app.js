@@ -91,6 +91,41 @@
     f.submit();
   };
 
+  // Link do item (site ou pasta do PC)
+  window.linkItem = function (id, link, texto) {
+    var novo = prompt('Link do item: endereço do site (ex.: www.sefaz.rs.gov.br) ou pasta do PC (ex.: C:\\Empresa\\Guias).\nDeixe vazio para tirar o link.', link || '');
+    if (novo === null) return;
+    var txt = novo.trim() ? prompt('Texto que aparece no link (ex.: Portal SEFAZ):', texto || '') : '';
+    if (txt === null) return;
+    var f = document.getElementById('form-editar');
+    f.querySelector('input[name=item_id]').value = id;
+    f.querySelector('input[name=descricao]').value = '';
+    ['link', 'link_texto'].forEach(function (n, i) {
+      var c = f.querySelector('input[name=' + n + ']');
+      c.disabled = false; c.value = i ? txt.trim() : novo.trim();
+    });
+    f.submit();
+  };
+  function copiaTexto(t) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+    var a = document.createElement('textarea');
+    a.value = t; a.style.position = 'fixed'; a.style.opacity = '0';
+    document.body.appendChild(a); a.select();
+    try { document.execCommand('copy'); } finally { document.body.removeChild(a); }
+    return Promise.resolve();
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.link-pasta');
+    if (!b) return;
+    copiaTexto(b.dataset.caminho).then(function () {
+      var dica = document.createElement('span');
+      dica.className = 'dica-copiado';
+      dica.textContent = 'Caminho copiado! Abra o Explorador (Win+E), clique na barra de endereço e cole (Ctrl+V).';
+      b.after(dica);
+      setTimeout(function () { dica.remove(); }, 4500);
+    });
+  });
+
   // Filtro de lista com checkboxes (tela do usuário)
   var filtro = document.getElementById('filtro-lista');
   if (filtro) {
@@ -202,10 +237,17 @@
       ass.addEventListener('click', function () { insere(ed.querySelector('.tpl-assinatura').innerHTML); });
     }
     // Linhas condicionais: <div class="cond" data-cond="NOME"> (aparece destacado com a etiqueta)
-    function condAtual() {
-      var sel = window.getSelection(), n = sel.rangeCount ? sel.anchorNode : null;
-      while (n && n !== area) { if (n.nodeType === 1 && n.classList.contains('cond')) return n; n = n.parentNode; }
+    function condDe(n) {
+      while (n && n !== area) { if (n.nodeType === 1 && n.classList && n.classList.contains('cond')) return n; n = n.parentNode; }
       return null;
+    }
+    function condAtual() {
+      var sel = window.getSelection();
+      return sel.rangeCount ? condDe(sel.anchorNode) : null;
+    }
+    function linhaDe(n, pai) {  // filho direto de `pai` que contém o nó n
+      while (n && n.parentNode !== pai) n = n.parentNode;
+      return n;
     }
     function nomesExistentes() {
       var vistos = [];
@@ -214,57 +256,160 @@
       });
       return vistos;
     }
-    function pedeNome(atual) {
-      var ex = nomesExistentes();
-      var n = prompt('Nome da condição (ex.: DIFAL, ICMS, IRRF):' + (ex.length ? '\nJá usadas: ' + ex.join(', ') : ''), atual || '');
-      return n === null ? null : n.trim();
+    // Seletor do nome: impostos das configurações + nomes já usados + nome livre
+    function escolheNome(atual, pronto) {
+      var impostos = [];
+      try { impostos = JSON.parse(ed.dataset.obrigacoes || '[]'); } catch (e) { impostos = []; }
+      var usados = nomesExistentes().filter(function (n) { return impostos.indexOf(n) < 0; });
+      var d = document.createElement('dialog');
+      d.className = 'janela janela-cond';
+      var h = '<h2>Condição <button type="button" class="fechar" data-x>✕</button></h2>' +
+        '<p><small>Esta parte só entra no e-mail quando a condição for marcada em "O que teve nesta competência?".</small></p>';
+      if (impostos.length) {
+        h += '<p class="rot-ed">Impostos das configurações</p><div class="chips">' + impostos.map(function (n) {
+          return '<button type="button" class="chip" data-n="' + n.replace(/"/g, '&quot;') + '">' + n.replace(/</g, '&lt;') + '</button>';
+        }).join('') + '</div>';
+      }
+      if (usados.length) {
+        h += '<p class="rot-ed">Já usadas neste texto</p><div class="chips">' + usados.map(function (n) {
+          return '<button type="button" class="chip" data-n="' + n.replace(/"/g, '&quot;') + '">' + n.replace(/</g, '&lt;') + '</button>';
+        }).join('') + '</div>';
+      }
+      h += '<form class="form-linha" method="dialog"><label style="flex:1">Outro nome<input name="n" placeholder="Ex.: Retenções"></label>' +
+        '<button class="btn primario">OK</button></form>';
+      d.innerHTML = h;
+      document.body.appendChild(d);
+      var campo = d.querySelector('input[name=n]');
+      campo.value = atual || '';
+      d.querySelectorAll('.chip').forEach(function (c) {
+        if (c.dataset.n === atual) c.classList.add('ativo');
+      });
+      function fim(nome) {
+        d.classList.add('saindo');
+        setTimeout(function () { d.close(); d.remove(); area.focus(); volta(); if (nome) pronto(nome.trim()); }, 160);
+      }
+      d.addEventListener('click', function (e) {
+        var c = e.target.closest('.chip');
+        if (c) return fim(c.dataset.n);
+        if (e.target.hasAttribute('data-x') || e.target === d) fim(null);
+      });
+      d.querySelector('form').addEventListener('submit', function (e) { e.preventDefault(); fim(campo.value); });
+      d.addEventListener('cancel', function (e) { e.preventDefault(); fim(null); });
+      d.showModal();
+      (d.querySelector('.chip') || campo).focus();
+    }
+    function soltaTextoEmLinhas(pai) {  // texto solto vira <div> para dar para pegar linhas inteiras
+      var soltos = [], blocos = /^(DIV|P|UL|OL|H1|H2|H3|BLOCKQUOTE|TABLE)$/;
+      function embrulha(lista) {
+        if (lista.length === 1 && lista[0].nodeName === 'BR') { lista[0].remove(); return; }
+        var d = document.createElement('div');
+        pai.insertBefore(d, lista[0]);
+        lista.forEach(function (n) { if (n.nodeName !== 'BR' || n !== lista[lista.length - 1]) d.appendChild(n); else n.remove(); });
+        if (!d.childNodes.length) d.appendChild(document.createElement('br'));
+      }
+      Array.prototype.slice.call(pai.childNodes).forEach(function (n) {
+        if (n.nodeType === 3 && !n.textContent.trim() && !soltos.length) return;
+        if (n.nodeType === 3 || (n.nodeType === 1 && !blocos.test(n.tagName))) {
+          soltos.push(n);
+          if (n.nodeName === 'BR') { embrulha(soltos); soltos = []; }
+        } else if (soltos.length) { embrulha(soltos); soltos = []; }
+      });
+      if (soltos.length) embrulha(soltos);
+    }
+    function linhasSelecionadas(pai) {
+      var sel = window.getSelection();
+      if (!sel.rangeCount) return [];
+      var r = sel.getRangeAt(0);
+      var l = Array.prototype.slice.call(pai.children).filter(function (c) { return r.intersectsNode(c); });
+      if (!l.length) { var x = linhaDe(r.startContainer, pai); if (x && x.nodeType === 1) l = [x]; }
+      return l;
+    }
+    function garanteLinhaDepois(box) {  // sempre há uma linha normal depois do trecho, para sair dele
+      if (!box.nextElementSibling && box.parentNode === area) {
+        var d = document.createElement('div');
+        d.appendChild(document.createElement('br'));
+        area.appendChild(d);
+      }
     }
     function criaCond() {
       volta();
-      var sel = window.getSelection();
-      if (!sel.rangeCount) return;
-      var r = sel.getRangeAt(0);
-      // separa texto solto em linhas (<div>) para poder envolver linhas inteiras
-      var soltos = [], blocos = /^(DIV|P|UL|OL|H1|H2|H3|BLOCKQUOTE|TABLE)$/;
-      Array.prototype.slice.call(area.childNodes).forEach(function (n) {
-        if (n.nodeType === 3 || (n.nodeType === 1 && !blocos.test(n.tagName))) soltos.push(n);
-        else if (soltos.length) { embrulha(soltos); soltos = []; }
-      });
-      if (soltos.length) embrulha(soltos);
-      function embrulha(lista) {
-        var d = document.createElement('div');
-        area.insertBefore(d, lista[0]);
-        lista.forEach(function (n) { d.appendChild(n); });
-      }
-      var pai = area, dentro = condAtual();
-      if (dentro) pai = dentro;
-      var linhas = Array.prototype.slice.call(pai.children).filter(function (c) { return r.intersectsNode(c); });
+      var dentro = condAtual(), pai = dentro || area;
+      soltaTextoEmLinhas(pai);
+      var linhas = linhasSelecionadas(pai);
       if (!linhas.length) { alert('Selecione as linhas que devem ficar condicionais.'); return; }
-      var nome = pedeNome('');
-      if (!nome) return;
-      var box = document.createElement('div');
-      box.className = 'cond'; box.dataset.cond = nome;
-      pai.insertBefore(box, linhas[0]);
-      linhas.forEach(function (l) { box.appendChild(l); });
+      escolheNome('', function (nome) {
+        if (!nome) return;
+        var box = document.createElement('div');
+        box.className = 'cond'; box.dataset.cond = nome;
+        pai.insertBefore(box, linhas[0]);
+        linhas.forEach(function (l) { box.appendChild(l); });
+        garanteLinhaDepois(box);
+        guarda();
+      });
+    }
+    function removeCond() {  // tira só as linhas selecionadas do trecho; o resto continua condicional
+      volta();
+      var c = condAtual();
+      if (!c) { alert('Clique na linha (ou selecione as linhas) que deve deixar de ser condicional.'); return; }
+      var linhas = linhasSelecionadas(c);
+      if (!linhas.length) return;
+      var todas = Array.prototype.slice.call(c.children);
+      var ini = todas.indexOf(linhas[0]), fim = todas.indexOf(linhas[linhas.length - 1]);
+      var depois = todas.slice(fim + 1);
+      var ref = c.nextSibling;
+      linhas.forEach(function (l) { c.parentNode.insertBefore(l, ref); });
+      if (depois.length) {
+        var b = document.createElement('div');
+        b.className = 'cond'; b.dataset.cond = c.dataset.cond;
+        depois.forEach(function (l) { b.appendChild(l); });
+        c.parentNode.insertBefore(b, ref);
+      }
+      if (ini === 0) c.remove();
       guarda();
     }
+    // Enter numa linha vazia no fim do trecho condicional: sai do trecho (como numa lista)
+    area.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' || e.shiftKey) return;
+      var c = condAtual();
+      if (!c) return;
+      var l = linhaDe(window.getSelection().anchorNode, c);
+      if (!l || l !== c.lastElementChild || l.textContent.trim()) return;
+      e.preventDefault();
+      c.parentNode.insertBefore(l, c.nextSibling);
+      if (!c.children.length) c.remove();
+      var r = document.createRange(); r.setStart(l, 0); r.collapse(true);
+      var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    });
     ed.querySelectorAll('.ed-cond').forEach(function (b) {
       b.addEventListener('mousedown', function (e) { e.preventDefault(); });
       b.addEventListener('click', function () {
         if (b.dataset.acao === 'criar') return criaCond();
+        if (b.dataset.acao === 'remover') return removeCond();
         volta();
         var c = condAtual();
         if (!c) { alert('Clique dentro de um trecho condicional primeiro.'); return; }
-        if (b.dataset.acao === 'renomear') {
-          var n = pedeNome(c.dataset.cond);
-          if (n) c.dataset.cond = n;
-        } else {
-          while (c.firstChild) c.parentNode.insertBefore(c.firstChild, c);
-          c.parentNode.removeChild(c);
-        }
+        escolheNome(c.dataset.cond, function (n) { if (n) c.dataset.cond = n; });
       });
     });
     var form = ed.closest('form');
     if (form) form.addEventListener('submit', function () { campo.value = area.innerHTML; });
   });
 })();
+
+// Janelas (v1.9): abrem e fecham com animação
+window.abreJanela = function (id) {
+  var d = document.getElementById(id);
+  if (!d) return;
+  d.classList.remove('saindo');
+  d.showModal();
+  var f = d.querySelector('input:not([type=hidden]), textarea');
+  if (f) f.focus();
+};
+window.fechaJanela = function (el) {
+  var d = el.closest ? el.closest('dialog') : el;
+  d.classList.add('saindo');
+  setTimeout(function () { d.close(); d.classList.remove('saindo'); }, 180);
+};
+document.addEventListener('click', function (e) {
+  if (e.target.tagName === 'DIALOG' && e.target.classList.contains('janela')) fechaJanela(e.target);
+});
