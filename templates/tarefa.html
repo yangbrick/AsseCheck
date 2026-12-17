@@ -158,9 +158,10 @@
     <span><a href="{{ url_for('email_editar', eid=m.id) }}">{{ m.assunto or '(sem assunto)' }}</a>
     {% if m.status == 'enviado' %}<span class="st concluida">Enviado</span> <small>{{ m.enviado_em|dt }} · {{ m.enviado_por_nome }}</small>
     {% elif m.status == 'erro' %}<span class="st pendente">Erro no envio</span>{% else %}<span class="st andamento">Rascunho</span>{% endif %}</span>
-  {% else %}<span class="vazio">Nenhum e-mail.{% if t.status != 'concluida' %} Ao finalizar, abre a lista "O que teve nesta competência?" para gerar o rascunho.{% endif %}</span>
+  {% else %}<span class="vazio">Nenhum e-mail.{% if t.status != 'concluida' %} Ao finalizar, o rascunho é gerado com os impostos marcados como Feito no checklist.{% endif %}</span>
   {% endfor %}
   <a class="btn" href="{{ url_for('gerar_email', empresa_id=emp.id) }}">Gerar rascunho de e-mail</a>
+  <a class="btn" href="{{ url_for('gerar_email', empresa_id=emp.id, novo=1) }}" title="Cria um novo rascunho pelo checklist atual, mesmo já existindo outro">Gerar outro rascunho</a>
   {% if not emp.email %}<small>Empresa sem e-mail no cadastro (opcional).</small>{% endif %}
 </div>
 

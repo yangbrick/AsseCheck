@@ -18,7 +18,7 @@
     <select name="modelo_id">{% for m in modelos %}<option value="{{ m.id }}" {{ 'selected' if m.id == modelo_e }}>{{ m.nome }}</option>{% endfor %}</select></label>
   <fieldset><legend>Obrigações / impostos que a empresa tem</legend>
     <small>Já vêm marcadas na janela do e-mail. Em cada imposto marcado dá para pôr os caminhos dos anexos dele:
-    entram no e-mail quando o imposto for marcado na janela "O que teve nesta competência?". A lista é editada em Cadastros &gt; Empresas.</small>
+    entram no e-mail quando o item do checklist ligado ao imposto for marcado como Feito. A lista é editada em Cadastros &gt; Empresas.</small>
     <div class="obr-empresa">
     {% for o in obrigacoes %}
       <div class="obr-linha {{ 'marcada' if o.nome in obr_e }}">

@@ -1,6 +1,22 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.11.1 - 17/12/2026
+--------------------------
+- Saiu a tela "O que teve nesta competência?". Ao finalizar (ou no botão
+  "Gerar rascunho de e-mail"), o rascunho é gerado na hora: entram os impostos
+  cujo item ligado no checklist foi marcado como Feito, mais Exportação (do
+  cadastro) e mensagens com anexo automático encontrado.
+- Imposto da empresa sem item ligado no checklist não entra e aparece um aviso
+  em vermelho no rascunho, dizendo qual é (ex.: DIFAL). Para entrar, ligue um
+  item a ele em Cadastros > Modelos de checklist > "Imposto no e-mail".
+- Variáveis que dependem de valor digitado (ex.: {vencimento_difal}) ficam
+  para preencher no rascunho, com aviso.
+- Se já existe um rascunho da competência, "Gerar rascunho" abre ele; "Gerar
+  outro rascunho" cria um novo pelo checklist atual.
+- Início: a barra "Ordem" ficou alinhada (rótulo ao lado da lista, mesma altura
+  dos botões) e as colunas da tabela ficaram retas.
+
 Versão 1.11 - 17/12/2026 (correções e segurança)
 ------------------------------------------------
 Revisão geral do código (Demo: problemas; Sant: melhorias; Fred: resumo).

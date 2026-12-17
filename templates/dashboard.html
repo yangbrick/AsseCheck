@@ -22,7 +22,7 @@
 <h2 id="controle">Empresas da competência <small>{{ controle|length }} empresa(s)</small></h2>
 <div class="barra-ordem">
   <form method="get" class="form-linha">
-    <label>Ordem
+    <label class="rot-ordem">Ordem
       <select name="ordem" onchange="this.form.submit()">
         {% for k, v in ORDENS_FIXAS.items() %}<option value="{{ k }}" {{ 'selected' if ordem == k }}>{{ v }}</option>{% endfor %}
         {% if ordens %}<optgroup label="Minhas ordens salvas">{% for o in ordens %}<option value="ordem:{{ o.id }}" {{ 'selected' if ordem == 'ordem:' ~ o.id }}>{{ o.nome }}</option>{% endfor %}</optgroup>{% endif %}
@@ -45,13 +45,13 @@
 </div>
 <input type="hidden" id="csrf-controle" value="{{ csrf() }}">
 <table class="tabela controle" id="tab-controle">
-  <thead><tr><th class="arrasta-col"></th><th>Empresa</th><th>CNPJ</th><th>Cidade</th><th>UF</th><th>Tempo</th><th>Fechamento</th><th>E-mail</th><th title="Cliente avisado no WhatsApp">Whats</th><th>Obs.</th></tr></thead>
+  <thead><tr><th class="arrasta-col"></th><th>Empresa</th><th>CNPJ</th><th>Cidade</th><th>UF</th><th>Tempo</th><th>Fechamento</th><th>E-mail</th><th class="centro" title="Cliente avisado no WhatsApp">Whats</th><th>Obs.</th></tr></thead>
   <tbody>
   {% for l in controle %}{% set t = l.t %}
     <tr data-empresa="{{ t.empresa_id }}" data-controle="{{ url_for('controle', empresa_id=t.empresa_id) }}" data-href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}" class="st-{{ t.status }} linha-link" title="Clique para abrir a empresa">
       <td class="arrasta-col"><span class="alca" title="Arraste">⠿</span></td>
       <td><a href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}">{{ t.codigo ~ ' · ' if t.codigo }}{{ t.nome }}</a></td>
-      <td class="nowrap"><small>{{ t.cnpj or '' }}</small></td>
+      <td class="nowrap">{{ t.cnpj or '' }}</td>
       <td>{{ l.e.cidade or '' }}</td><td>{{ l.e.uf or '' }}</td>
       <td class="nowrap">{% if t.status == 'concluida' %}{{ t|dur }}{% else %}<span class="st {{ t.status }}">{{ 'pendente' if t.status == 'pendente' else 'em andamento' }}</span>{% if t.iniciado_em %} <small>{{ t|dur }}</small>{% endif %}{% endif %}</td>
       <td class="nowrap">{% if t.finalizado_em %}{{ t.finalizado_em|dt }}{% else %}<span class="pend">pendente</span>{% endif %}</td>

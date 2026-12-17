@@ -103,8 +103,8 @@
 </dialog>
 
 <h2>Lista de obrigações / impostos</h2>
-<p><small>Aparecem no cadastro de cada empresa. As marcadas na empresa já vêm marcadas na janela "O que teve nesta competência" do e-mail,
-quando o modelo do e-mail tiver uma linha condicional com o mesmo nome.</small></p>
+<p><small>Aparecem no cadastro de cada empresa. No e-mail, a linha condicional com o mesmo nome entra quando o item do checklist ligado
+a esse imposto for marcado como Feito. Imposto da empresa sem item ligado não entra (o rascunho avisa).</small></p>
 <form method="post" class="form-linha obrigacoes-lista">
   <input type="hidden" name="_csrf" value="{{ csrf() }}">
   {% for o in obrigacoes %}

@@ -32,7 +32,7 @@
   </div>
   <p class="rot-ed">Texto do e-mail</p>
   {{ editor('email_corpo', cfg.email_corpo, 200, condicional=True) }}
-  <p class="dica-cond"><small><b>Linhas condicionais:</b> selecione uma ou mais linhas e clique em <b>⚑ Tornar condicional</b> (ex.: DIFAL). Ao gerar o rascunho, aparece a lista "O que teve nesta competência?" e só entram as linhas marcadas, sem deixar linhas em branco. No assunto, use <code>[[SE:DIFAL]] texto [[FIM]]</code>. O mesmo nome pode ser usado em vários lugares, e as obrigações marcadas no cadastro da empresa já vêm marcadas.</small></p>
+  <p class="dica-cond"><small><b>Linhas condicionais:</b> selecione uma ou mais linhas e clique em <b>⚑ Tornar condicional</b> (ex.: DIFAL). Ao gerar o rascunho, entram só as linhas dos impostos cujo item ligado no checklist foi marcado como Feito (Modelos de checklist &gt; "Imposto no e-mail"), sem deixar linhas em branco. No assunto, use <code>[[SE:DIFAL]] texto [[FIM]]</code>. O mesmo nome pode ser usado em vários lugares.</small></p>
   <details class="vars"><summary>Variáveis que você pode usar no assunto e nos textos</summary>
     <ul>{% for k, d in VARIAVEIS %}<li><code>{{ '{' ~ k ~ '}' }}</code> {{ d }}</li>{% endfor %}
     <li><code>{partes}</code> onde entram as partes condicionais (DIFAL, IRRF…); sem ela, entram no fim do texto</li></ul>

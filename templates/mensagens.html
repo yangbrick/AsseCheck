@@ -15,7 +15,7 @@
     {{ editor('corpo_msg', (msg.corpo or '') if msg else '', 120, condicional=True) }}
     <label class="bloco">Anexos desta mensagem <small>(caminhos, um por linha; mesmas regras dos anexos automáticos)</small>
       <textarea name="anexos" rows="2" class="largo" placeholder="{pasta}\difal\AAAA\MM-AAAA\DIFAL*.pdf">{{ (msg.anexos or '') if msg else '' }}</textarea></label>
-    <label class="check"><input type="checkbox" name="condicional" value="1" {{ 'checked' if msg and msg.condicional }}> Parte condicional: aparece como opção em "O que teve nesta competência?" (com o título dela) e entra no rascunho quando marcada</label>
+    <label class="check"><input type="checkbox" name="condicional" value="1" {{ 'checked' if msg and msg.condicional }}> Parte condicional: entra no rascunho quando o item do checklist ligado ao imposto com o mesmo nome (o título dela) for marcado como Feito</label>
     <label class="check"><input type="checkbox" name="auto_anexo" value="1" {{ 'checked' if msg and msg.auto_anexo }}> Incluir sozinha quando encontrar o anexo dela (ex.: achou a guia DIFAL → entra o texto do DIFAL)</label>
 {% endmacro %}
 {% block content %}

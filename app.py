@@ -35,7 +35,7 @@ from markupsafe import Markup
 import condicoes as condicoes_mod
 import simples
 
-VERSION = "1.11.0"
+VERSION = "1.11.1"
 
 
 # --------------------------------------------------------------------------
@@ -1347,10 +1347,8 @@ def tarefa(empresa_id):
                         t = db().execute("SELECT * FROM tarefas WHERE id=?", (t["id"],)).fetchone()
                         eid = rascunho_direto(t, emp)
                         db().commit()
-                        if eid:
-                            flash("Rascunho do e-mail gerado pelos impostos marcados no checklist.", "ok")
-                            return redirect(url_for("email_editar", eid=eid))
-                        return redirect(url_for("gerar_email", empresa_id=empresa_id))
+                        flash("Rascunho do e-mail gerado pelos impostos marcados no checklist.", "ok")
+                        return redirect(url_for("email_editar", eid=eid))
         db().commit()
         return redirect(url_for("tarefa", empresa_id=empresa_id))
 
@@ -2364,24 +2362,33 @@ def condicoes_pre_marcadas(t, emp, nomes):
 
 
 def rascunho_direto(t, emp):
-    """Se todos os impostos em jogo (os da empresa e os pré-marcados) estão ligados a itens do checklist
-    desta empresa, o próprio checklist diz o que teve: gera o rascunho sem perguntar. Devolve o id ou None."""
+    """Gera o rascunho sem perguntar nada: os impostos vêm do checklist (item ligado ao imposto marcado como
+    Feito). Fora isso, só entram fatos do cadastro: Exportação e mensagens com anexo automático encontrado.
+    Impostos da empresa sem item ligado no checklist ficam de fora e geram um aviso. Devolve o id do e-mail."""
     nomes = condicoes_do_modelo()
     if not nomes:
         return novo_rascunho(t, emp, [], {})
     vinculadas = {chave_cond(r[0]) for r in db().execute(
         f"SELECT DISTINCT ci.obrigacao FROM checklist_itens ci WHERE {aplica(':e', ':c')} "
         "AND COALESCE(ci.obrigacao,'')<>''", {"e": emp["id"], "c": t["competencia"]})}
-    em_jogo = {chave_cond(n) for n in nomes} & (
-        {chave_cond(n) for n in obrigacoes_da_empresa(emp["id"])}
-        | {chave_cond(n) for n in condicoes_pre_marcadas(t, emp, nomes)})
-    if not vinculadas or not em_jogo <= vinculadas:
-        return None
-    feitos = {chave_cond(n) for n in impostos_dos_itens(t)}
-    marcadas = [n for n in nomes if chave_cond(n) in feitos]
+    base = {chave_cond(n) for n in impostos_dos_itens(t)}
+    if emp["exportacao"]:
+        base.add(chave_cond("Exportação"))
+    for m in mensagens_visiveis(condicional=True):
+        if m["auto_anexo"] and chave_cond(m["titulo"]) not in vinculadas and \
+                acha_arquivos(modelos_mensagem(emp, m), emp, t["competencia"], "")[0]:
+            base.add(chave_cond(m["titulo"]))
+    marcadas = [n for n in nomes if chave_cond(n) in base]
+    sem_item = [n for n in obrigacoes_da_empresa(emp["id"])
+                if chave_cond(n) in {chave_cond(x) for x in nomes} and chave_cond(n) not in vinculadas]
+    if sem_item:
+        flash("Sem item ligado no checklist (não entraram no e-mail): " + ", ".join(sem_item) +
+              ". Para entrarem, ligue um item ao imposto em Cadastros > Modelos de checklist > \"Imposto no e-mail\".",
+              "erro")
     por_cond, gerais = variaveis_extras(nomes, variaveis_email(emp, t["competencia"], t))
-    if gerais or any(por_cond.get(n) for n in marcadas):
-        return None  # precisa perguntar valores (ex.: {vencimento_difal})
+    faltam = sorted(set(gerais) | {v for n in marcadas for v in por_cond.get(n, [])})
+    if faltam:
+        flash("Preencha no rascunho: " + ", ".join("{" + v + "}" for v in faltam), "erro")
     return novo_rascunho(t, emp, marcadas, {})
 
 
@@ -2597,32 +2604,33 @@ def emails():
 @app.route("/empresa/<int:empresa_id>/email", methods=["GET", "POST"])
 @login_required
 def gerar_email(empresa_id):
-    """Pergunta o que a empresa teve na competência e gera o rascunho com as linhas certas."""
+    """Gera o rascunho direto pelo checklist (sem a janela "O que teve nesta competência?").
+    Se já existe um rascunho não enviado, abre ele em vez de criar outro."""
     emp = db().execute("SELECT * FROM empresas WHERE id=?", (empresa_id,)).fetchone()
     if emp is None:
         abort(404)
     if not pode_acessar(empresa_id):
         abort(403)
     t = get_tarefa(empresa_id, comp_atual())
-    nomes = condicoes_do_modelo()
-    v = variaveis_email(emp, t["competencia"], t)
-    por_cond, gerais = variaveis_extras(nomes, v)
-    if request.method == "POST":
+    if request.method == "POST":  # uso interno/testes: marcações explícitas (a tela foi retirada na 1.11)
+        nomes = condicoes_do_modelo()
+        por_cond, gerais = variaveis_extras(nomes, variaveis_email(emp, t["competencia"], t))
         marcadas = [n for n in nomes if request.form.get("c_" + chave_cond(n))]
-        extras = {}
-        for n in marcadas:
-            for var in por_cond.get(n, []):
-                extras[var] = request.form.get(f"v_{var}", "").strip()
-        for var in gerais:
-            extras[var] = request.form.get(f"v_{var}", "").strip()
+        extras = {var: request.form.get(f"v_{var}", "").strip()
+                  for var in set(gerais) | {v for n in marcadas for v in por_cond.get(n, [])}}
         eid = novo_rascunho(t, emp, marcadas, extras)
         db().commit()
         return redirect(url_for("email_editar", eid=eid))
-    pre = {chave_cond(n) for n in condicoes_pre_marcadas(t, emp, nomes)}
-    return render_template("gerar_email.html", emp=emp, t=t, nomes=nomes, pre=pre, chave=chave_cond,
-                           por_cond=por_cond, gerais=gerais,
-                           ja_tem=db().execute("SELECT COUNT(*) FROM emails WHERE tarefa_id=? AND status<>'enviado'",
-                                               (t["id"],)).fetchone()[0])
+    ja = db().execute("SELECT id FROM emails WHERE tarefa_id=? AND status<>'enviado' ORDER BY id DESC LIMIT 1",
+                      (t["id"],)).fetchone()
+    if ja and request.args.get("novo") != "1":
+        flash("Já existe um rascunho desta competência. Para gerar de novo pelo checklist, exclua este rascunho "
+              "ou use \"Gerar outro rascunho\" na empresa.", "ok")
+        return redirect(url_for("email_editar", eid=ja[0]))
+    eid = rascunho_direto(t, emp)
+    db().commit()
+    flash("Rascunho gerado pelos impostos marcados no checklist.", "ok")
+    return redirect(url_for("email_editar", eid=eid))
 
 
 @app.route("/emails/<int:eid>", methods=["GET", "POST"])
