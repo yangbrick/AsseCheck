@@ -29,7 +29,7 @@
   {% endif %}
 
   <h2>Empresas deste usuário <small><span id="n-sel">0</span> de {{ emps|length }} marcada(s)</small></h2>
-  {% if not pode_atribuir() %}<p class="aviso">Só o Administrador define as empresas de cada usuário.</p>{% endif %}
+  {% if not pode_atribuir() %}<p class="aviso">Só o Administrador ou o Supervisor com a permissão de atribuir define as empresas de cada usuário.</p>{% endif %}
   <div class="filtros">
     <input id="filtro-lista" placeholder="Filtrar lista…">
     <button type="button" class="btn" onclick="marcarVisiveis(true)">Marcar visíveis</button>

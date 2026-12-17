@@ -27,7 +27,7 @@
     <span class="menu">
       <a href="#" class="{{ 'ativo' if request.endpoint and request.endpoint.startswith('admin') }}">Cadastros ▾</a>
       <span class="sub">
-        {% if pode('empresas') %}<a href="{{ url_for('admin_empresas') }}">Empresas</a>{% endif %}
+        <a href="{{ url_for('admin_empresas') }}">{{ 'Empresas' if pode('empresas') else 'Minhas empresas' }}</a>
         {% if pode('usuarios') %}<a href="{{ url_for('admin_usuarios') }}">Usuários e permissões</a>{% endif %}
         {% if pode('checklist_modelo') %}<a href="{{ url_for('admin_checklist') }}">Modelos de checklist</a>{% endif %}
         {% if pode('config_email') %}<a href="{{ url_for('admin_email') }}">Configuração de e-mail</a>{% endif %}

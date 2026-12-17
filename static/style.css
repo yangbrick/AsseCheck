@@ -39,6 +39,8 @@ button.link { background: none; border: 0; color: inherit; cursor: pointer; font
 .btn:hover { background: #eef2f7; text-decoration: none; }
 .btn.primario { background: var(--azul2); border-color: var(--azul2); color: #fff; }
 .btn.primario:hover { background: var(--azul); }
+.btn.perigo { color: #b42318; border-color: #e4a29b; }
+.btn.perigo:hover { background: #b42318; color: #fff; }
 .btn.largo { width: 100%; padding: 10px; margin-top: 8px; }
 input, select, textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--borda); border-radius: 5px; background: #fff; }
 textarea { width: 100%; font-family: Consolas, monospace; font-size: 13px; }

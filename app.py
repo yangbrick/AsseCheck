@@ -35,7 +35,7 @@ from markupsafe import Markup
 import condicoes as condicoes_mod
 import simples
 
-VERSION = "1.11.1"
+VERSION = "1.12"
 
 
 # --------------------------------------------------------------------------
@@ -70,17 +70,19 @@ PERMISSOES = [
     ("reabrir", "Reabrir empresas finalizadas (e receber pedidos de reabertura)"),
     ("lote", "Usar alterações em lote"),
     ("checklist_empresa", "Adicionar, editar e remover itens do checklist de uma empresa"),
-    ("checklist_modelo", "Editar o modelo geral do checklist"),
-    ("empresas", "Cadastrar e editar empresas"),
-    ("usuarios", "Cadastrar usuários (atribuir empresas é só do Administrador)"),
+    ("empresas", "Cadastrar e editar todas as empresas (cada um já edita as próprias)"),
+    ("atribuir", "Atribuir empresas a outros usuários"),
+    ("usuarios", "Cadastrar usuários"),
     ("relatorios", "Ver o relatório mensal (tempos e quem finalizou)"),
     ("fechar_competencia", "Fechar competência (trava o mês)"),
     ("config_email", "Configurar e-mail, modelos e mensagens prontas"),
 ]
 # permissões que só valem para Supervisor (e Administrador); Usuário comum precisa pedir
-SO_SUPERVISOR = {"ver_logs", "empresas", "reabrir"}
+SO_SUPERVISOR = {"ver_logs", "empresas", "reabrir", "atribuir"}
+# liberadas para todos os usuários (v1.12): modelos de checklist
+PARA_TODOS = {"checklist_modelo"}
 PERM_PADRAO = {
-    "supervisor": [p for p, _ in PERMISSOES],
+    "supervisor": [p for p, _ in PERMISSOES if p != "atribuir"],
     "usuario": ["lote", "checklist_empresa"],
 }
 
@@ -580,6 +582,7 @@ def inject():
     return {
         "pode": pode,
         "pode_atribuir": pode_atribuir,
+        "pode_editar_empresa": pode_editar_empresa,
         "PERFIS": PERFIS,
         "n_pedidos": n_pedidos,
         "n_rascunhos": n_rascunhos(),
@@ -642,6 +645,8 @@ def pode(perm):
     """Administrador pode tudo; os demais conforme as permissões dadas pelo administrador."""
     if is_admin():
         return True
+    if perm in PARA_TODOS:
+        return g.get("user") is not None
     if perm == "ver_logs" and log_so_admin():
         return False
     if perm in SO_SUPERVISOR and (g.get("user") is None or g.user["perfil"] != "supervisor"):
@@ -658,8 +663,18 @@ def interno(url, padrao="/"):
 
 
 def pode_atribuir():
-    """Só o Administrador define quem é responsável por cada empresa."""
-    return is_admin()
+    """Administrador, ou Supervisor com a permissão "atribuir", define os responsáveis de cada empresa."""
+    return is_admin() or pode("atribuir")
+
+
+def pode_editar_empresa(empresa_id):
+    """Quem tem a permissão "empresas" edita todas; os demais editam as empresas que são suas."""
+    if g.get("user") is None:
+        return False
+    if pode("empresas"):
+        return True
+    return db().execute("SELECT 1 FROM usuario_empresa WHERE usuario_id=? AND empresa_id=?",
+                        (g.user["id"], empresa_id)).fetchone() is not None
 
 
 def log_so_admin():
@@ -1481,14 +1496,14 @@ def painel_simples(emp, t):
     fat = {r["anexo"]: r for r in db().execute("SELECT * FROM faturamento WHERE tarefa_id=?", (t["id"],))
            if r["anexo"] in anexos}
     receita_mes = sum((r["receita_interna"] or 0) + (r["receita_exportacao"] or 0) for r in fat.values())
-    # RBT12 = só os 12 meses anteriores (em 12/2026: de 12/2025 a 11/2026). Em meses ainda não finalizados
-    # conta só os anexos marcados hoje na empresa (um anexo desmarcado não soma em dobro).
+    # RBT12 = só os 12 meses anteriores (em 12/2026: de 12/2025 a 11/2026), somando só os anexos marcados
+    # hoje na empresa (v1.12: valor de anexo desmarcado fica guardado, mas não aparece nem soma).
     meses = [comp_mais(comp, -i) for i in range(12, 0, -1)]
     marc = ",".join("?" * len(anexos)) or "''"
     tot = {r[0]: r[1] for r in db().execute(
         "SELECT t.competencia, SUM(COALESCE(f.receita_interna,0)+COALESCE(f.receita_exportacao,0)) "
         "FROM tarefas t JOIN faturamento f ON f.tarefa_id=t.id WHERE t.empresa_id=? AND t.competencia>=? "
-        f"AND t.competencia<? AND (t.status='concluida' OR f.anexo IN ({marc})) GROUP BY t.competencia",
+        f"AND t.competencia<? AND f.anexo IN ({marc}) GROUP BY t.competencia",
         [emp["id"], meses[0], comp] + anexos)}
     historico = [{"comp": m, "valor": tot.get(m)} for m in meses]
     n_meses = sum(1 for h in historico if h["valor"] is not None)
@@ -1515,11 +1530,13 @@ def painel_simples(emp, t):
 
 
 @app.route("/empresa/<int:empresa_id>/anexos", methods=["POST"])
-@perm_required("empresas")
+@login_required
 def definir_anexos(empresa_id):
     emp = db().execute("SELECT * FROM empresas WHERE id=?", (empresa_id,)).fetchone()
     if emp is None:
         abort(404)
+    if not pode_editar_empresa(empresa_id):
+        abort(403)
     anexos = anexos_do_form()
     exp = 1 if request.form.get("exportacao") else 0
     db().execute("UPDATE empresas SET anexos=?, exportacao=? WHERE id=?", (anexos, exp, empresa_id))
@@ -3097,7 +3114,7 @@ def admin_usuario(uid):
             if novas != antes:
                 gravar_permissoes(uid, novas)
                 nomes = dict(PERMISSOES)
-                partes = [f"+{nomes[p]}" for p in sorted(novas - antes)] + [f"-{nomes[p]}" for p in sorted(antes - novas)]
+                partes = [f"+{nomes.get(p, p)}" for p in sorted(novas - antes)] + [f"-{nomes.get(p, p)}" for p in sorted(antes - novas)]
                 detalhe_perm = "; permissões: " + ", ".join(partes)
         elif perfil != u["perfil"] and not is_admin():
             gravar_permissoes(uid, PERM_PADRAO.get(perfil, []))
@@ -3153,10 +3170,13 @@ def admin_usuario_apagar(uid):
 
 
 @app.route("/admin/empresas", methods=["GET", "POST"])
-@perm_required("empresas")
+@login_required
 def admin_empresas():
+    geral = pode("empresas")
     if request.method == "POST":
         acao = request.form.get("acao")
+        if acao in ("obrigacao_nova", "obrigacao_salvar") and not geral:
+            abort(403)
         if acao == "nova":
             nome = request.form.get("nome", "").strip()
             if not nome:
@@ -3170,9 +3190,9 @@ def admin_empresas():
                                     request.form.get("email", "").strip(), agora(),
                                     request.form.get("cidade", "").strip(),
                                     request.form.get("uf", "").strip().upper()[:2]))
-                for uid in (request.form.getlist("responsaveis") if pode_atribuir() else []):
-                    if uid.isdigit():
-                        db().execute("INSERT OR IGNORE INTO usuario_empresa VALUES(?,?)", (int(uid), cur.lastrowid))
+                resp = [int(u) for u in request.form.getlist("responsaveis") if u.isdigit()] if pode_atribuir() else []
+                for uid in (resp or [g.user["id"]]):
+                    db().execute("INSERT OR IGNORE INTO usuario_empresa VALUES(?,?)", (uid, cur.lastrowid))
                 mod = request.form.get("modelo_id", "1")
                 if mod.isdigit() and int(mod) != 1:
                     db().execute("INSERT INTO empresa_modelo(empresa_id, modelo_id, desde) VALUES(?,?,'0000-00')",
@@ -3203,7 +3223,7 @@ def admin_empresas():
                     log("Renomeou obrigação", detalhe=f"{o['nome']} → {novo}")
             flash("Obrigações salvas.", "ok")
         elif acao == "lote":
-            ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()]
+            ids = [int(i) for i in request.form.getlist("ids") if i.isdigit() and pode_editar_empresa(int(i))]
             op = request.form.get("op")
             uid = request.form.get("usuario_id", "")
             n = 0
@@ -3239,6 +3259,9 @@ def admin_empresas():
     elif mostrar == "sem_resp":
         sql += (" AND e.ativa=1 AND NOT EXISTS (SELECT 1 FROM usuario_empresa ue JOIN usuarios u ON "
                 "u.id=ue.usuario_id WHERE ue.empresa_id=e.id AND u.ativo=1)")
+    if not geral:
+        sql += " AND e.id IN (SELECT empresa_id FROM usuario_empresa WHERE usuario_id=?)"
+        args.append(g.user["id"])
     if q:
         sql += " AND (e.nome LIKE ? OR e.codigo LIKE ? OR e.cnpj LIKE ?)"
         args += [f"%{q}%"] * 3
@@ -3254,7 +3277,7 @@ def admin_empresas():
         obr_de.setdefault(r[0], []).append(r[1])
     return render_template("admin_empresas.html", rows=rows, usuarios=usuarios, q=q, mostrar=mostrar,
                            ANEXOS=simples.ANEXOS, modelos=modelos_checklist(), obrigacoes=obrigacoes_lista(),
-                           modelo_de=modelo_de, obr_de=obr_de)
+                           modelo_de=modelo_de, obr_de=obr_de, geral=geral)
 
 
 def importar_empresas(texto):
@@ -3278,6 +3301,9 @@ def importar_empresas(texto):
         ex = None
         if codigo:
             ex = db().execute("SELECT id FROM empresas WHERE codigo=?", (codigo,)).fetchone()
+        if ex and not pode_editar_empresa(ex["id"]):
+            erros.append(f"{num} (código {codigo} é de outra pessoa)")
+            continue
         if ex:
             eid = ex["id"]
             db().execute("UPDATE empresas SET nome=?, cnpj=COALESCE(NULLIF(?,''),cnpj), "
@@ -3288,6 +3314,8 @@ def importar_empresas(texto):
             eid = db().execute("INSERT INTO empresas(codigo, nome, cnpj, regime, anexos, exportacao, email, criado_em) "
                                "VALUES(?,?,?,?,?,?,?,?)",
                                (codigo, nome, cnpj, regime, anexos, exp or 0, email, agora())).lastrowid
+            if not pode_atribuir() or not logins.strip():
+                db().execute("INSERT OR IGNORE INTO usuario_empresa VALUES(?,?)", (g.user["id"], eid))
         for lg in ([x.strip() for x in logins.replace("/", ",").replace("|", ",").split(",") if x.strip()]
                    if pode_atribuir() else []):
             u = db().execute("SELECT id FROM usuarios WHERE login=?", (lg,)).fetchone()
@@ -3300,11 +3328,13 @@ def importar_empresas(texto):
 
 
 @app.route("/admin/empresas/<int:eid>", methods=["GET", "POST"])
-@perm_required("empresas")
+@login_required
 def admin_empresa(eid):
     e = db().execute("SELECT * FROM empresas WHERE id=?", (eid,)).fetchone()
     if e is None:
         abort(404)
+    if not pode_editar_empresa(eid):
+        abort(403)
     if request.method == "POST":
         nome = request.form.get("nome", "").strip() or e["nome"]
         anexos = anexos_do_form()
@@ -3403,6 +3433,24 @@ def admin_checklist():
                 flash("Modelo renomeado.", "ok")
             db().commit()
             return redirect(url_for("admin_checklist", modelo=mid))
+        if acao == "apagar" and mid != 1:
+            usando = [r[0] for r in db().execute(
+                "SELECT DISTINCT e.nome FROM empresa_modelo em JOIN empresas e ON e.id=em.empresa_id "
+                "WHERE em.modelo_id=? ORDER BY e.nome", (mid,))]
+            marcados = db().execute(
+                "SELECT COUNT(*) FROM tarefa_itens ti JOIN checklist_itens ci ON ci.id=ti.item_id "
+                "WHERE ci.modelo_id=?", (mid,)).fetchone()[0]
+            if usando or marcados:
+                flash(f"O modelo {nome_m} não pode ser apagado: " + (
+                    f"já foi usado por {', '.join(usando)}." if usando else "já tem checklists marcados.")
+                    + " Troque o modelo dessas empresas ou use Desativar.", "erro")
+                return redirect(url_for("admin_checklist", modelo=mid))
+            n = db().execute("DELETE FROM checklist_itens WHERE modelo_id=?", (mid,)).rowcount
+            db().execute("DELETE FROM checklist_modelos WHERE id=?", (mid,))
+            log("Apagou modelo de checklist", detalhe=f"{nome_m} ({n} itens)")
+            db().commit()
+            flash(f"Modelo {nome_m} apagado.", "ok")
+            return redirect(url_for("admin_checklist"))
         if acao in ("desativar", "ativar") and mid != 1:
             db().execute("UPDATE checklist_modelos SET ativo=? WHERE id=?", (1 if acao == "ativar" else 0, mid))
             log("Desativou modelo de checklist" if acao == "desativar" else "Reativou modelo de checklist",

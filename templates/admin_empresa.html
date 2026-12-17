@@ -45,7 +45,7 @@
   <fieldset><legend>Responsáveis</legend>
     {% if pode_atribuir() %}{% for u in usuarios %}<label class="check"><input type="checkbox" name="responsaveis" value="{{ u.id }}" {{ 'checked' if u.marcado }}> {{ u.nome }}</label>{% endfor %}
     {% else %}{% for u in usuarios if u.marcado %}{{ ', ' if not loop.first }}{{ u.nome }}{% else %}<span class="vazio">nenhum</span>{% endfor %}
-    <br><small>Só o Administrador define os responsáveis.</small>{% endif %}
+    <br><small>Só o Administrador ou o Supervisor com a permissão de atribuir define os responsáveis.</small>{% endif %}
   </fieldset>
   <button class="btn primario">Salvar</button>
 </form>

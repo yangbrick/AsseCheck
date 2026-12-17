@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Cadastro de empresas{% endblock %}
 {% block content %}
-<h1>Cadastro de empresas</h1>
+<h1>{{ 'Cadastro de empresas' if geral else 'Minhas empresas (cadastro)' }}</h1>
+{% if not geral %}<p><small>Aqui você cadastra e edita as suas empresas. A empresa que você adicionar ou importar fica com você.</small></p>{% endif %}
 <div class="barra-botoes">
   <button type="button" class="btn primario" onclick="abreJanela('dlg-nova')">+ Adicionar empresa</button>
   <button type="button" class="btn" onclick="abreJanela('dlg-importar')">⇪ Importar empresas</button>
@@ -81,6 +82,7 @@
         <label class="check"><input type="checkbox" name="exportacao"> Tem receita de exportação</label>
       </fieldset>
       {% if pode_atribuir() %}<label>Responsáveis
+        <small>(sem ninguém marcado, a empresa fica com você)</small>
         <select name="responsaveis" multiple size="4">{% for u in usuarios %}<option value="{{ u.id }}">{{ u.nome }}</option>{% endfor %}</select>
       </label>{% endif %}
       <button class="btn primario">Criar</button>
@@ -102,6 +104,7 @@
   </section>
 </dialog>
 
+{% if geral %}
 <h2>Lista de obrigações / impostos</h2>
 <p><small>Aparecem no cadastro de cada empresa. No e-mail, a linha condicional com o mesmo nome entra quando o item do checklist ligado
 a esse imposto for marcado como Feito. Imposto da empresa sem item ligado não entra (o rascunho avisa).</small></p>
@@ -117,4 +120,5 @@ a esse imposto for marcado como Feito. Imposto da empresa sem item ligado não e
   <label>Nova obrigação<input name="nome_obrigacao" placeholder="Ex.: SPED Fiscal" required></label>
   <button class="btn primario" name="acao" value="obrigacao_nova">Adicionar</button>
 </form>
+{% endif %}
 {% endblock %}

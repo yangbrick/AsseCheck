@@ -10,7 +10,8 @@
     <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="modelo" value="{{ modelo.id }}">
     <label>Nome deste modelo<input name="nome" value="{{ modelo.nome }}" required></label>
     <button class="btn" name="acao" value="renomear">Renomear</button>
-    {% if modelo.id != 1 %}<button class="btn" name="acao" value="{{ 'desativar' if modelo.ativo else 'ativar' }}">{{ 'Desativar' if modelo.ativo else 'Reativar' }}</button>{% endif %}
+    {% if modelo.id != 1 %}<button class="btn" name="acao" value="{{ 'desativar' if modelo.ativo else 'ativar' }}">{{ 'Desativar' if modelo.ativo else 'Reativar' }}</button>
+    <button class="btn perigo" name="acao" value="apagar" formnovalidate data-msg="Apagar o modelo {{ modelo.nome }} e todos os itens dele? Isso não pode ser desfeito." onclick="return confirm(this.dataset.msg)">Apagar modelo</button>{% endif %}
   </form>
   <form method="post" class="form-linha">
     <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="modelo" value="{{ modelo.id }}">

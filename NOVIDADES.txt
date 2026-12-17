@@ -1,6 +1,25 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.12 - 17/12/2026
+------------------------
+- Cada usuário cadastra empresas para si (Cadastros > Minhas empresas, também
+  por importação) e edita direto as próprias empresas: dados, anexos do
+  Simples, caminhos dos anexos do e-mail, obrigações e modelo de checklist.
+  Não precisa mais pedir alteração ao supervisor. Empresa de outra pessoa
+  continua fechada para ele.
+- Atribuir empresas a outros usuários: Administrador e Supervisor com a nova
+  permissão "Atribuir empresas a outros usuários" (o Administrador marca em
+  Usuários e permissões). A lista geral de obrigações continua só para quem
+  tem "Cadastrar e editar todas as empresas".
+- Modelos de checklist: qualquer usuário pode editar, criar e renomear (fica
+  no log quem mexeu). Novo botão "Apagar modelo", com confirmação; só apaga
+  modelo que nenhuma empresa usou, senão mostra quais empresas usam (aí use
+  Desativar). O modelo Padrão não pode ser apagado.
+- RBT12: soma só os anexos marcados hoje na empresa, em todos os meses. Valor
+  de um anexo desmarcado fica guardado, mas não entra mais na conta (antes um
+  valor escondido podia fazer o RBT12 parecer ter 13 meses).
+
 Versão 1.11.1 - 17/12/2026
 --------------------------
 - Saiu a tela "O que teve nesta competência?". Ao finalizar (ou no botão

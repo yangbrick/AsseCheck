@@ -7,7 +7,7 @@
   <span class="st {{ t.status }}">{{ STATUS_TAREFA[t.status] }}</span>
   {% if emp.cnpj %}<span>CNPJ {{ emp.cnpj }}</span>{% endif %}
   {% if emp.regime %}<span>{{ emp.regime }}</span>{% endif %}
-  <span>{% if pode('empresas') %}<a href="{{ url_for('admin_empresa', eid=emp.id) }}">editar cadastro</a>{% else %}<a href="{{ url_for('pedir_cadastro', empresa_id=emp.id) }}">pedir alteração no cadastro</a>{% endif %}</span>
+  <span>{% if pode_editar_empresa(emp.id) %}<a href="{{ url_for('admin_empresa', eid=emp.id) }}">editar cadastro</a>{% else %}<a href="{{ url_for('pedir_cadastro', empresa_id=emp.id) }}">pedir alteração no cadastro</a>{% endif %}</span>
   {% if tf and tf.responsaveis %}<span>Responsáveis: {{ tf.responsaveis }}</span>{% endif %}
   {% if t.iniciado_em %}<span>Início: {{ t.iniciado_em|dt }}{{ ' por ' ~ tf.iniciado_por_nome if tf and tf.iniciado_por_nome }}</span>{% endif %}
   {% if t.finalizado_em %}<span>Fim: {{ t.finalizado_em|dt }}{{ ' por ' ~ tf.finalizado_por_nome if tf and tf.finalizado_por_nome }}</span>{% endif %}
@@ -181,7 +181,7 @@
 <aside class="balao">
   <h3>Simples Nacional <small>{{ comp|comp }}</small></h3>
   <p class="balao-info">Para calcular o faturamento, o RBT12 e a alíquota, marque em qual(is) anexo(s) a empresa fatura.</p>
-  {% if pode('empresas') %}
+  {% if pode_editar_empresa(emp.id) %}
   <form method="post" action="{{ url_for('definir_anexos', empresa_id=emp.id) }}" class="balao-campos">
     <input type="hidden" name="_csrf" value="{{ csrf() }}">
     {% for a, nome in ANEXOS.items() %}<label class="check"><input type="checkbox" name="anexos" value="{{ a }}"> {{ nome }}</label>{% endfor %}
@@ -197,7 +197,7 @@
 <aside class="balao" id="balao-simples" data-url="{{ url_for('faturamento', empresa_id=emp.id) }}" data-csrf="{{ csrf() }}">
   <h3>Simples Nacional <small>{{ comp|comp }}</small></h3>
   <p class="balao-info">Anexo(s): <strong>{{ s.anexos|join(', ') }}</strong> · Exportação: <strong>{{ 'sim' if emp.exportacao else 'não' }}</strong>
-    {% if pode('empresas') %}<a href="{{ url_for('admin_empresa', eid=emp.id) }}">alterar</a>{% else %}<a href="{{ url_for('pedir_cadastro', empresa_id=emp.id) }}">pedir alteração</a>{% endif %}</p>
+    {% if pode_editar_empresa(emp.id) %}<a href="{{ url_for('admin_empresa', eid=emp.id) }}">alterar</a>{% else %}<a href="{{ url_for('pedir_cadastro', empresa_id=emp.id) }}">pedir alteração</a>{% endif %}</p>
   <div class="balao-campos">
     {% for c in s.calc %}
     <label>Faturamento Anexo {{ c.anexo }}{{ ' (interno)' if emp.exportacao }}
