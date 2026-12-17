@@ -9,14 +9,24 @@
     </div>
     <label class="bloco">Assunto <small>(opcional; ao inserir a mensagem, troca o assunto do e-mail)</small><input name="assunto" value="{{ (msg.assunto or '') if msg else '' }}" placeholder="Ex.: {empresa} - Guia DIFAL {competencia}"></label>
     <div class="form-linha">
-      <label>Cc<input name="cc" value="{{ (msg.cc or '') if msg else '' }}"></label>
-      <label>Cco<input name="cco" value="{{ (msg.cco or '') if msg else '' }}"></label>
+      <div class="campo-cond" data-obrigacoes="{{ nomes_obrigacoes()|tojson|forceescape }}">
+    <div class="rot-cond"><span>Cc</span>
+      <button type="button" class="btn mini" data-cc="criar" title="Clique dentro de um endereço e depois aqui: esse endereço só recebe quando o imposto estiver no e-mail">{{ ic('bandeira') }} Tornar condicional</button>
+      <button type="button" class="btn mini" data-cc="remover" title="O endereço onde está o cursor volta a receber sempre">Remover condição</button></div>
+    <input name="cc" value="{{ (msg.cc or '') if msg else '' }}" placeholder="opcional" autocomplete="off">
+  </div>
+      <div class="campo-cond" data-obrigacoes="{{ nomes_obrigacoes()|tojson|forceescape }}">
+    <div class="rot-cond"><span>Cco</span>
+      <button type="button" class="btn mini" data-cc="criar" title="Clique dentro de um endereço e depois aqui: esse endereço só recebe quando o imposto estiver no e-mail">{{ ic('bandeira') }} Tornar condicional</button>
+      <button type="button" class="btn mini" data-cc="remover" title="O endereço onde está o cursor volta a receber sempre">Remover condição</button></div>
+    <input name="cco" value="{{ (msg.cco or '') if msg else '' }}" placeholder="opcional" autocomplete="off">
+  </div>
     </div>
     {{ editor('corpo_msg', (msg.corpo or '') if msg else '', 120, condicional=True) }}
     <label class="bloco">Anexos desta mensagem <small>(caminhos, um por linha; mesmas regras dos anexos automáticos)</small>
       <textarea name="anexos" rows="2" class="largo" placeholder="{pasta}\difal\AAAA\MM-AAAA\DIFAL*.pdf">{{ (msg.anexos or '') if msg else '' }}</textarea></label>
     <label class="check"><input type="checkbox" name="condicional" value="1" {{ 'checked' if msg and msg.condicional }}> Parte condicional: entra no rascunho quando o item do checklist ligado ao imposto com o mesmo nome (o título dela) for marcado como Feito</label>
-    <label class="check"><input type="checkbox" name="auto_anexo" value="1" {{ 'checked' if msg and msg.auto_anexo }}> Incluir sozinha quando encontrar o anexo dela (ex.: achou a guia DIFAL → entra o texto do DIFAL)</label>
+    <label class="check"><input type="checkbox" name="auto_anexo" value="1" {{ 'checked' if msg and msg.auto_anexo }}> Incluir sozinha quando encontrar o anexo dela (ex.: achou a guia DIFAL {{ ic('seta') }} entra o texto do DIFAL)</label>
 {% endmacro %}
 {% block content %}
 <h1>Mensagens prontas e assinatura</h1>

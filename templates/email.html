@@ -2,7 +2,7 @@
 {% from "_editor.html" import editor %}
 {% block title %}E-mail · {{ m.empresa }}{% endblock %}
 {% block content %}
-<p class="migalha"><a href="{{ url_for('emails') }}">← E-mails</a> · <a href="{{ url_for('tarefa', empresa_id=m.empresa_id) }}">{{ m.codigo ~ ' · ' if m.codigo }}{{ m.empresa }}</a></p>
+<p class="migalha"><a href="{{ url_for('emails') }}">{{ ic('voltar') }} E-mails</a> · <a href="{{ url_for('tarefa', empresa_id=m.empresa_id) }}">{{ m.codigo ~ ' · ' if m.codigo }}{{ m.empresa }}</a></p>
 <h1>E-mail · {{ m.empresa }} <small>competência {{ m.competencia|comp }}</small></h1>
 <div class="info-tarefa">
   {% if m.status == 'enviado' %}<span class="st concluida">Enviado</span><span>Em {{ m.enviado_em|dt }} por {{ m.enviado_por_nome }}</span>
@@ -37,11 +37,18 @@
     {% for a in anexos %}
       <label class="check {{ '' if a.existe else 'faltando' }}"><input type="checkbox" name="manter_anexo" value="{{ loop.index0 }}" checked>
         <a href="{{ url_for('email_anexo', eid=m.id, i=loop.index0) }}" target="_blank">{{ a.nome }}</a>
-        <small>{% if a.existe %}{{ (a.tamanho / 1024)|round(0)|int }} KB · {{ a.caminho }}{% else %}não encontrado: {{ a.caminho }}{% endif %}</small></label>
+        <small>{% if a.existe %}{{ (a.tamanho / 1024)|round(0)|int }} KB · {{ a.caminho }}{% else %}não encontrado: {{ a.caminho }}{% endif %}</small>
+        {% if a.guia %}{% if a.guia.vencimento %}<span class="guia-ok" title="Lido do PDF">{{ a.guia.tipo }} · vence {{ a.guia.vencimento }}{% if a.guia.data_vencimento_guia %} <small>(campo "Data Vencimento": {{ a.guia.data_vencimento_guia }})</small>{% endif %}</span>
+        {% elif a.guia.tipo != 'DESCONHECIDO' %}<span class="guia-erro">{{ ic('aviso') }} {{ a.guia.tipo }}: {{ a.guia.erro }} · confira à mão</span>{% endif %}{% endif %}</label>
     {% else %}<p class="vazio">Nenhum anexo. Desmarcar um anexo tira ele do e-mail ao salvar.</p>
     {% endfor %}
+    {% if avisos_venc or sem_venc %}
+    <div class="aviso erro"><strong>{{ ic('aviso') }} Vencimentos para conferir:</strong>
+      {% for a in avisos_venc %}<br>{{ a }}{% endfor %}
+      {% if sem_venc %}<br>Ainda sem valor no texto: {% for x in sem_venc %}<code>{{ x }}</code>{{ ', ' if not loop.last }}{% endfor %}. Digite a data no lugar antes de enviar.{% endif %}</div>
+    {% endif %}
     {% if nao_achados %}
-    <div class="aviso erro"><strong>⚠ Anexo(s) não encontrado(s):</strong> o AsseCheck procurou e não achou o arquivo.
+    <div class="aviso erro"><strong>{{ ic('aviso') }} Anexo(s) não encontrado(s):</strong> o AsseCheck procurou e não achou o arquivo.
       Confira se o arquivo já foi salvo na pasta e se o nome está igual, depois clique em "Procurar anexos".
       {% for f in nao_achados %}<br><code>{{ f.caminho }}</code> <small>({{ f.origem }})</small>{% endfor %}</div>
     {% endif %}

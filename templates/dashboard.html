@@ -28,13 +28,13 @@
         {% if ordens %}<optgroup label="Minhas ordens salvas">{% for o in ordens %}<option value="ordem:{{ o.id }}" {{ 'selected' if ordem == 'ordem:' ~ o.id }}>{{ o.nome }}</option>{% endfor %}</optgroup>{% endif %}
       </select></label>
   </form>
-  <button type="button" class="btn" id="btn-arrastar" title="Arraste as linhas para montar a sua ordem">↕ Organizar arrastando</button>
+  <button type="button" class="btn" id="btn-arrastar" title="Arraste as linhas para montar a sua ordem">{{ ic('ordem') }} Organizar arrastando</button>
   <form method="post" action="{{ url_for('ordens') }}" id="form-ordem" class="form-linha">
     <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="tela" value="inicio">
     <input type="hidden" name="voltar" value="{{ url_for('dashboard') }}#controle">
     <input type="hidden" name="empresas"><input type="hidden" name="id" value="{{ ordem[6:] if ordem.startswith('ordem:') else '' }}">
     <input type="hidden" name="nome" value="{% for o in ordens %}{% if ordem == 'ordem:' ~ o.id %}{{ o.nome }}{% endif %}{% endfor %}">
-    <button class="btn" name="acao" value="salvar" data-novo="1" title="Salva a ordem que está na tela com um nome">💾 Salvar como nova ordem</button>
+    <button class="btn" name="acao" value="salvar" data-novo="1" title="Salva a ordem que está na tela com um nome">{{ ic('salvar') }} Salvar como nova ordem</button>
     {% if ordem.startswith('ordem:') %}
     <button class="btn" name="acao" value="salvar" title="Grava a ordem da tela nesta ordem salva">Atualizar esta ordem</button>
     <button class="btn" name="acao" value="renomear" data-renomear="1">Renomear</button>
@@ -49,14 +49,14 @@
   <tbody>
   {% for l in controle %}{% set t = l.t %}
     <tr data-empresa="{{ t.empresa_id }}" data-controle="{{ url_for('controle', empresa_id=t.empresa_id) }}" data-href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}" class="st-{{ t.status }} linha-link" title="Clique para abrir a empresa">
-      <td class="arrasta-col"><span class="alca" title="Arraste">⠿</span></td>
+      <td class="arrasta-col"><span class="alca" title="Arraste">{{ ic('alca') }}</span></td>
       <td><a href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}">{{ t.codigo ~ ' · ' if t.codigo }}{{ t.nome }}</a></td>
       <td class="nowrap">{{ t.cnpj or '' }}</td>
       <td>{{ l.e.cidade or '' }}</td><td>{{ l.e.uf or '' }}</td>
       <td class="nowrap">{% if t.status == 'concluida' %}{{ t|dur }}{% else %}<span class="st {{ t.status }}">{{ 'pendente' if t.status == 'pendente' else 'em andamento' }}</span>{% if t.iniciado_em %} <small>{{ t|dur }}</small>{% endif %}{% endif %}</td>
       <td class="nowrap">{% if t.finalizado_em %}{{ t.finalizado_em|dt }}{% else %}<span class="pend">pendente</span>{% endif %}</td>
       <td class="nowrap celula-email">
-        {% if l.enviado %}<span class="ok-env" title="E-mail enviado">✔ {{ l.enviado|dt }}</span>
+        {% if l.enviado %}<span class="ok-env" title="E-mail enviado">{{ ic('ok') }} {{ l.enviado|dt }}</span>
         {% elif l.e.sem_email %}<span class="sem-email">sem e-mail</span> <button type="button" class="link" data-sem-email="0" title="Voltar a cobrar o e-mail desta empresa">desfazer</button>
         {% else %}<span class="pend">{{ 'rascunho' if l.rascunho else 'não enviado' }}</span>
           <label class="check mini" title="Fica salvo na empresa para as próximas competências"><input type="checkbox" data-sem-email="1"> sem e-mail para esta empresa</label>{% endif %}

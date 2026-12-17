@@ -26,13 +26,22 @@
   <h2>Rascunho automático</h2>
   <label class="check"><input type="checkbox" name="email_auto" value="1" {{ 'checked' if cfg.email_auto == '1' }}> Gerar rascunho de e-mail quando a empresa for finalizada</label>
   <label class="bloco">Assunto<input name="email_assunto" value="{{ cfg.email_assunto }}"></label>
-  <div class="form-linha">
-    <label>Cc padrão<input name="email_cc" value="{{ cfg.email_cc }}" placeholder="opcional"></label>
-    <label>Cco padrão (cópia oculta)<input name="email_cco" value="{{ cfg.email_cco }}" placeholder="ex.: arquivo@assebel.com.br"></label>
+  <div class="campo-cond" data-obrigacoes="{{ nomes_obrigacoes()|tojson|forceescape }}">
+    <div class="rot-cond"><span>Cc padrão</span>
+      <button type="button" class="btn mini" data-cc="criar" title="Clique dentro de um endereço e depois aqui: esse endereço só recebe quando o imposto estiver no e-mail">{{ ic('bandeira') }} Tornar condicional</button>
+      <button type="button" class="btn mini" data-cc="remover" title="O endereço onde está o cursor volta a receber sempre">Remover condição</button></div>
+    <input name="email_cc" value="{{ cfg.email_cc }}" placeholder="opcional" autocomplete="off">
   </div>
+  <div class="campo-cond" data-obrigacoes="{{ nomes_obrigacoes()|tojson|forceescape }}">
+    <div class="rot-cond"><span>Cco padrão (cópia oculta)</span>
+      <button type="button" class="btn mini" data-cc="criar" title="Clique dentro de um endereço e depois aqui: esse endereço só recebe quando o imposto estiver no e-mail">{{ ic('bandeira') }} Tornar condicional</button>
+      <button type="button" class="btn mini" data-cc="remover" title="O endereço onde está o cursor volta a receber sempre">Remover condição</button></div>
+    <input name="email_cco" value="{{ cfg.email_cco }}" placeholder="ex.: arquivo@assebel.com.br" autocomplete="off">
+  </div>
+  <p class="dica-cond"><small><b>E-mail condicional:</b> clique dentro de um endereço e em <b>{{ ic('bandeira') }} Tornar condicional</b>. Ele fica assim: <code>carlos@empresa.com [DIFAL]</code> e só entra no Cc/Cco quando o DIFAL estiver no e-mail (item ligado no checklist marcado como Feito). Os outros endereços entram sempre.</small></p>
   <p class="rot-ed">Texto do e-mail</p>
   {{ editor('email_corpo', cfg.email_corpo, 200, condicional=True) }}
-  <p class="dica-cond"><small><b>Linhas condicionais:</b> selecione uma ou mais linhas e clique em <b>⚑ Tornar condicional</b> (ex.: DIFAL). Ao gerar o rascunho, entram só as linhas dos impostos cujo item ligado no checklist foi marcado como Feito (Modelos de checklist &gt; "Imposto no e-mail"), sem deixar linhas em branco. No assunto, use <code>[[SE:DIFAL]] texto [[FIM]]</code>. O mesmo nome pode ser usado em vários lugares.</small></p>
+  <p class="dica-cond"><small><b>Linhas condicionais:</b> selecione uma ou mais linhas e clique em <b>{{ ic('bandeira') }} Tornar condicional</b> (ex.: DIFAL). Ao gerar o rascunho, entram só as linhas dos impostos cujo item ligado no checklist foi marcado como Feito (Modelos de checklist &gt; "Imposto no e-mail"), sem deixar linhas em branco. No assunto, use <code>[[SE:DIFAL]] texto [[FIM]]</code>. O mesmo nome pode ser usado em vários lugares.</small></p>
   <details class="vars"><summary>Variáveis que você pode usar no assunto e nos textos</summary>
     <ul>{% for k, d in VARIAVEIS %}<li><code>{{ '{' ~ k ~ '}' }}</code> {{ d }}</li>{% endfor %}
     <li><code>{partes}</code> onde entram as partes condicionais (DIFAL, IRRF…); sem ela, entram no fim do texto</li></ul>

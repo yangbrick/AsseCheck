@@ -62,7 +62,7 @@
             if (ult) { ult.innerHTML = '<small></small>'; var sm = ult.firstChild; sm.appendChild(document.createTextNode(j.usuario || '')); sm.appendChild(document.createElement('br')); sm.appendChild(document.createTextNode(j.quando || '')); }
             var prog = document.getElementById('progresso');
             if (prog) prog.textContent = j.feitos + '/' + j.n_itens;
-            if (aviso) { aviso.textContent = 'Salvo ✓'; aviso.className = 'salvando ok'; }
+            if (aviso) { aviso.textContent = 'Salvo'; aviso.className = 'salvando ok'; }
             if (j.iniciou) location.reload();
           })
           .catch(function (e) {
@@ -231,6 +231,11 @@
       }
       msg.value = '';
     });
+    var vsel = ed.querySelector('.ed-var');  // v1.13: seletor de variáveis
+    if (vsel) vsel.addEventListener('change', function () {
+      if (vsel.value) insere('{' + vsel.value + '}');
+      vsel.value = '';
+    });
     var ass = ed.querySelector('.ed-assinatura');
     if (ass) {
       ass.addEventListener('mousedown', function (e) { e.preventDefault(); });
@@ -263,8 +268,8 @@
       var usados = nomesExistentes().filter(function (n) { return impostos.indexOf(n) < 0; });
       var d = document.createElement('dialog');
       d.className = 'janela janela-cond';
-      var h = '<h2>Condição <button type="button" class="fechar" data-x>✕</button></h2>' +
-        '<p><small>Esta parte só entra no e-mail quando a condição for marcada em "O que teve nesta competência?".</small></p>';
+      var h = '<h2>Condição <button type="button" class="fechar" data-x><svg class="ic" aria-hidden="true"><use href="/static/icones.svg#fechar"/></svg></button></h2>' +
+        '<p><small>Esta parte só entra no e-mail quando o imposto estiver no e-mail (item ligado no checklist marcado como Feito).</small></p>';
       if (impostos.length) {
         h += '<p class="rot-ed">Impostos das configurações</p><div class="chips">' + impostos.map(function (n) {
           return '<button type="button" class="chip" data-n="' + n.replace(/"/g, '&quot;') + '">' + n.replace(/</g, '&lt;') + '</button>';
@@ -470,7 +475,7 @@ document.addEventListener('click', function (e) {
   if (botao) botao.addEventListener('click', function () {
     var ligado = tab.classList.toggle('modo-arrastar');
     botao.classList.toggle('primario', ligado);
-    botao.textContent = ligado ? '✔ Pronto (agora salve a ordem)' : '↕ Organizar arrastando';
+    botao.innerHTML = ligado ? '<svg class="ic" aria-hidden="true"><use href="/static/icones.svg#ok"/></svg> Pronto (agora salve a ordem)' : '<svg class="ic" aria-hidden="true"><use href="/static/icones.svg#ordem"/></svg> Organizar arrastando';
     corpo.querySelectorAll('tr[data-empresa]').forEach(function (tr) { tr.draggable = ligado; });
   });
   corpo.addEventListener('dragstart', function (e) {
@@ -501,4 +506,118 @@ document.addEventListener('click', function (e) {
       fo.nome.value = r.trim();
     }
   });
+})();
+
+
+// v1.13: e-mail condicional no Cc/Cco ("carlos@empresa.com [DIFAL]")
+window.icone = function (n) {
+  return '<svg class="ic" aria-hidden="true"><use href="/static/icones.svg#' + n + '"/></svg>';
+};
+(function () {
+  function escolheImposto(lista, atual, pronto) {
+    var d = document.createElement('dialog');
+    d.className = 'janela janela-cond';
+    function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+    d.innerHTML = '<h2>Só enviar para este e-mail se tiver… <button type="button" class="fechar" data-x>' + icone('fechar') + '</button></h2>' +
+      (lista.length ? '<div class="chips">' + lista.map(function (n) {
+        return '<button type="button" class="chip' + (n === atual ? ' ativo' : '') + '" data-n="' + esc(n) + '">' + esc(n) + '</button>';
+      }).join('') + '</div>' : '') +
+      '<form class="form-linha" method="dialog"><label style="flex:1">Outro nome<input name="n" placeholder="Ex.: Retenções"></label>' +
+      '<button class="btn primario">OK</button></form>';
+    document.body.appendChild(d);
+    var campo = d.querySelector('input[name=n]');
+    campo.value = atual || '';
+    function fim(nome) { d.close(); d.remove(); if (nome && nome.trim()) pronto(nome.trim().replace(/[\[\]]/g, '')); }
+    d.addEventListener('click', function (e) {
+      var c = e.target.closest('.chip');
+      if (c) return fim(c.dataset.n);
+      if (e.target.closest('[data-x]') || e.target === d) fim(null);
+    });
+    d.querySelector('form').addEventListener('submit', function (e) { e.preventDefault(); fim(campo.value); });
+    d.addEventListener('cancel', function (e) { e.preventDefault(); fim(null); });
+    d.showModal();
+  }
+  document.querySelectorAll('.campo-cond').forEach(function (box) {
+    var inp = box.querySelector('input'), pos = 0;
+    ['keyup', 'mouseup', 'focus', 'select'].forEach(function (ev) {
+      inp.addEventListener(ev, function () { pos = inp.selectionStart || 0; });
+    });
+    function enderecoNoCursor() {
+      var re = /([^\s;,\[\]]+)(\s*\[([^\]]*)\])?/g, m;
+      while ((m = re.exec(inp.value))) {
+        if (pos >= m.index && pos <= m.index + m[0].length) return m;
+      }
+      return null;
+    }
+    function troca(m, novo) {
+      inp.value = inp.value.slice(0, m.index) + novo + inp.value.slice(m.index + m[0].length);
+      inp.focus(); inp.setSelectionRange(m.index + novo.length, m.index + novo.length); pos = m.index + novo.length;
+    }
+    box.querySelectorAll('button[data-cc]').forEach(function (b) {
+      b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      b.addEventListener('click', function () {
+        var m = enderecoNoCursor();
+        if (!m || m[1].indexOf('@') < 0) { alert('Clique dentro do endereço de e-mail primeiro (ex.: no meio de carlos@empresa.com).'); return; }
+        if (b.dataset.cc === 'remover') { troca(m, m[1]); return; }
+        var lista = [];
+        try { lista = JSON.parse(box.dataset.obrigacoes || '[]'); } catch (e) { lista = []; }
+        escolheImposto(lista, m[3] || '', function (nome) { troca(m, m[1] + ' [' + nome + ']'); });
+      });
+    });
+  });
+})();
+
+// v1.13: atualização automática (pedidos, rascunhos e mudanças feitas por outras pessoas)
+(function () {
+  var b = document.body, url = b.dataset.urlAtualiza;
+  if (!url) return;
+  var tela = b.dataset.atualiza, emp = b.dataset.empresa, ultima = null, mexeu = false, aviso = null;
+  var bp = document.getElementById('badge-pedidos'), br = document.getElementById('badge-rascunhos');
+  var pedidosAntes = bp ? parseInt(bp.textContent || '0', 10) || 0 : 0;
+  document.addEventListener('input', function () { mexeu = true; });
+  function ocupado() {
+    var a = document.activeElement;
+    return mexeu || document.querySelector('dialog[open]') ||
+      (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox' && a.type !== 'radio'));
+  }
+  function avisa(txt, recarregar) {
+    if (aviso) aviso.remove();
+    aviso = document.createElement('div');
+    aviso.className = 'toast';
+    aviso.innerHTML = icone('aviso') + ' ';
+    aviso.appendChild(document.createTextNode(txt));
+    if (recarregar) {
+      var bt = document.createElement('button');
+      bt.className = 'btn mini'; bt.textContent = 'Atualizar';
+      bt.onclick = function () { location.reload(); };
+      aviso.appendChild(bt);
+    }
+    var x = document.createElement('button');
+    x.className = 'fechar'; x.innerHTML = icone('fechar'); x.title = 'Fechar';
+    x.onclick = function () { aviso.remove(); aviso = null; };
+    aviso.appendChild(x);
+    document.body.appendChild(aviso);
+  }
+  function badge(el, n) { if (el) { el.textContent = n; el.hidden = !n; } }
+  function consulta() {
+    if (document.hidden) return;
+    fetch(url + (emp ? '?empresa=' + encodeURIComponent(emp) : ''), { credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (j) {
+        badge(bp, j.pedidos); badge(br, j.rascunhos);
+        if (j.pedidos > pedidosAntes) avisa('Chegou pedido novo. Veja em Pedidos.', false);
+        pedidosAntes = j.pedidos;
+        if (ultima === null) { ultima = j.mudanca; return; }
+        if (j.mudanca !== ultima) {
+          ultima = j.mudanca;
+          if (!tela) return;
+          if (ocupado()) avisa('Outra pessoa fez mudanças nesta tela.', true);
+          else location.reload();
+        }
+      })
+      .catch(function () { /* servidor fora do ar: tenta de novo na próxima */ });
+  }
+  consulta();
+  setInterval(consulta, 15000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) consulta(); });
 })();

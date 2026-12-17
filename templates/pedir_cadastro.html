@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Pedir alteração · {{ e.nome }}{% endblock %}
 {% block content %}
-<p class="migalha"><a href="{{ url_for('tarefa', empresa_id=e.id) }}">← {{ e.codigo ~ ' · ' if e.codigo }}{{ e.nome }}</a></p>
+<p class="migalha"><a href="{{ url_for('tarefa', empresa_id=e.id) }}">{{ ic('voltar') }} {{ e.codigo ~ ' · ' if e.codigo }}{{ e.nome }}</a></p>
 <h1>Pedir alteração no cadastro <small>{{ e.nome }}</small></h1>
 <p><small>Você não tem permissão para alterar o cadastro. Ajuste os campos abaixo e envie para um supervisor com permissão: a alteração só vale depois que ele aprovar.</small></p>
 {% if aprovadores %}

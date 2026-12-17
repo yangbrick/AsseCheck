@@ -6,7 +6,7 @@
 <title>{% block title %}AsseCheck{% endblock %} · AsseCheck</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ VERSION }}">
 </head>
-<body>
+<body data-atualiza="{{ request.endpoint if user and request.endpoint in ('dashboard','empresas','tarefa','pedidos','emails') else '' }}" data-empresa="{{ request.view_args.empresa_id if request.view_args and request.view_args.empresa_id else '' }}" data-url-atualiza="{{ url_for('atualizacoes') if user else '' }}">
 {% if user and not user.trocar_senha %}
 <header class="topo">
   <div class="marca"><a href="{{ url_for('dashboard') }}">AsseCheck</a></div>
@@ -14,9 +14,9 @@
     <a href="{{ url_for('dashboard') }}" class="{{ 'ativo' if request.endpoint=='dashboard' }}">Início</a>
     <a href="{{ url_for('empresas') }}" class="{{ 'ativo' if request.endpoint in ('empresas','tarefa') }}">Empresas</a>
     {% if pode('reabrir') or pode('empresas') %}
-    <a href="{{ url_for('pedidos') }}" class="{{ 'ativo' if request.endpoint=='pedidos' }}">Pedidos{% if n_pedidos %} <span class="badge">{{ n_pedidos }}</span>{% endif %}</a>
+    <a href="{{ url_for('pedidos') }}" class="{{ 'ativo' if request.endpoint=='pedidos' }}">Pedidos <span class="badge" id="badge-pedidos" {{ 'hidden' if not n_pedidos }}>{{ n_pedidos }}</span></a>
     {% endif %}
-    <a href="{{ url_for('emails') }}" class="{{ 'ativo' if request.endpoint in ('emails','email_editar') }}">E-mails{% if n_rascunhos %} <span class="badge">{{ n_rascunhos }}</span>{% endif %}</a>
+    <a href="{{ url_for('emails') }}" class="{{ 'ativo' if request.endpoint in ('emails','email_editar') }}">E-mails <span class="badge" id="badge-rascunhos" {{ 'hidden' if not n_rascunhos }}>{{ n_rascunhos }}</span></a>
     {% if pode('relatorios') %}
     <a href="{{ url_for('relatorio') }}" class="{{ 'ativo' if request.endpoint=='relatorio' }}">Relatório</a>
     {% endif %}
@@ -25,7 +25,7 @@
     {% endif %}
     {% if pode('empresas') or pode('usuarios') or pode('checklist_modelo') or pode('config_email') %}
     <span class="menu">
-      <a href="#" class="{{ 'ativo' if request.endpoint and request.endpoint.startswith('admin') }}">Cadastros ▾</a>
+      <a href="#" class="{{ 'ativo' if request.endpoint and request.endpoint.startswith('admin') }}">Cadastros {{ ic('abre') }}</a>
       <span class="sub">
         <a href="{{ url_for('admin_empresas') }}">{{ 'Empresas' if pode('empresas') else 'Minhas empresas' }}</a>
         {% if pode('usuarios') %}<a href="{{ url_for('admin_usuarios') }}">Usuários e permissões</a>{% endif %}
@@ -40,10 +40,10 @@
     <input type="hidden" name="voltar" value="{{ request.full_path }}">
     <label>Competência</label>
     <input type="hidden" name="passo" value="">
-    <button type="button" class="passo" onclick="this.form.passo.value='-1';this.form.submit()" title="Competência anterior">◀</button>
+    <button type="button" class="passo" onclick="this.form.passo.value='-1';this.form.submit()" title="Competência anterior">{{ ic('anterior') }}</button>
     <input name="competencia" value="{{ comp|comp }}" size="7" maxlength="7" placeholder="MM/AAAA" inputmode="numeric"
       title="Digite a competência (MM/AAAA) e aperte Enter" autocomplete="off" class="comp-digitada">
-    <button type="button" class="passo" onclick="this.form.passo.value='1';this.form.submit()" title="Competência seguinte">▶</button>
+    <button type="button" class="passo" onclick="this.form.passo.value='1';this.form.submit()" title="Competência seguinte">{{ ic('proximo') }}</button>
   </form>
   <div class="quem">
     <span>{{ user.nome }}{% if user.perfil!='usuario' %} <small class="tag">{{ PERFIS[user.perfil]|lower }}</small>{% endif %}</span>

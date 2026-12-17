@@ -22,35 +22,39 @@
     </span>
     <span class="ed-grupo">
       <label title="Cor do texto" class="ed-cor">A<input type="color" data-cmd="foreColor" value="#1f4e79"></label>
-      <label title="Cor de fundo (marca-texto)" class="ed-cor ed-marca">▇<input type="color" data-cmd="hiliteColor" value="#fff59d"></label>
+      <label title="Cor de fundo (marca-texto)" class="ed-cor ed-marca">{{ ic('marca') }}<input type="color" data-cmd="hiliteColor" value="#fff59d"></label>
     </span>
     <span class="ed-grupo">
       <button type="button" data-cmd="insertUnorderedList" title="Lista">• Lista</button>
       <button type="button" data-cmd="insertOrderedList" title="Lista numerada">1. Lista</button>
-      <button type="button" data-cmd="outdent" title="Diminuir recuo">⇤</button>
-      <button type="button" data-cmd="indent" title="Aumentar recuo">⇥</button>
+      <button type="button" data-cmd="outdent" title="Diminuir recuo">{{ ic('recuo-menos') }}</button>
+      <button type="button" data-cmd="indent" title="Aumentar recuo">{{ ic('recuo-mais') }}</button>
     </span>
     <span class="ed-grupo">
-      <button type="button" data-cmd="justifyLeft" title="Alinhar à esquerda">⯇</button>
-      <button type="button" data-cmd="justifyCenter" title="Centralizar">≡</button>
-      <button type="button" data-cmd="justifyRight" title="Alinhar à direita">⯈</button>
-      <button type="button" data-cmd="justifyFull" title="Justificar">☰</button>
+      <button type="button" data-cmd="justifyLeft" title="Alinhar à esquerda">{{ ic('al-esq') }}</button>
+      <button type="button" data-cmd="justifyCenter" title="Centralizar">{{ ic('al-centro') }}</button>
+      <button type="button" data-cmd="justifyRight" title="Alinhar à direita">{{ ic('al-dir') }}</button>
+      <button type="button" data-cmd="justifyFull" title="Justificar">{{ ic('al-just') }}</button>
     </span>
     <span class="ed-grupo">
-      <button type="button" data-cmd="createLink" title="Inserir link">🔗</button>
-      <button type="button" data-cmd="insertImage" title="Inserir imagem por endereço (ex.: logo)">🖼</button>
+      <button type="button" data-cmd="createLink" title="Inserir link">{{ ic('link') }}</button>
+      <button type="button" data-cmd="insertImage" title="Inserir imagem por endereço (ex.: logo)">{{ ic('imagem') }}</button>
       <button type="button" data-cmd="insertHorizontalRule" title="Linha">―</button>
-      <button type="button" data-cmd="removeFormat" title="Limpar formatação">⌫ formato</button>
-      <button type="button" data-cmd="undo" title="Desfazer">↶</button>
-      <button type="button" data-cmd="redo" title="Refazer">↷</button>
+      <button type="button" data-cmd="removeFormat" title="Limpar formatação">{{ ic('limpar') }} formato</button>
+      <button type="button" data-cmd="undo" title="Desfazer">{{ ic('desfazer') }}</button>
+      <button type="button" data-cmd="redo" title="Refazer">{{ ic('refazer') }}</button>
     </span>
     {% if condicional %}
     <span class="ed-grupo ed-cond-grupo">
-      <button type="button" class="ed-cond" data-acao="criar" title="Selecione uma ou mais linhas e clique para que só entrem no e-mail quando a condição for marcada">⚑ Tornar condicional</button>
+      <button type="button" class="ed-cond" data-acao="criar" title="Selecione uma ou mais linhas e clique para que só entrem no e-mail quando a condição for marcada">{{ ic('bandeira') }} Tornar condicional</button>
       <button type="button" class="ed-cond" data-acao="renomear" title="Renomear a condição onde está o cursor">Renomear</button>
       <button type="button" class="ed-cond" data-acao="remover" title="Só as linhas selecionadas (ou a linha do cursor) deixam de ser condicionais">Remover condição</button>
     </span>
     {% endif %}
+    <select class="ed-var" title="Insere a variável no ponto onde está o cursor">
+      <option value="">{ } Inserir variável…</option>
+      {% for k, d in variaveis_lista() %}<option value="{{ k }}">{{ '{' ~ k ~ '}' }} · {{ d }}</option>{% endfor %}
+    </select>
     {% if mensagens %}
     <select class="ed-msg" title="Insere o texto no ponto onde está o cursor">
       <option value="">+ Mensagem pronta…</option>

@@ -338,3 +338,19 @@ form.comp .passo:hover { background: rgba(255,255,255,.3); }
 .tabela.controle th, .tabela.controle td { text-align: left; vertical-align: middle; padding-left: 10px; padding-right: 10px; }
 .tabela.controle th.centro, .tabela.controle td.centro { text-align: center; }
 .tabela.controle .obs-controle { margin-left: -6px; }
+
+/* v1.13 */
+.ic { width: 1.05em; height: 1.05em; vertical-align: -0.17em; display: inline-block; flex-shrink: 0; }
+.badge[hidden] { display: none; }
+.campo-cond { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
+.campo-cond input { width: 100%; }
+.rot-cond { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rot-cond span { font-weight: 600; margin-right: 4px; }
+.btn.mini { padding: 1px 8px; font-size: 11px; }
+.guia-ok { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px; background: #e6f4ea; color: #1e6b34; font-size: 11px; }
+.guia-erro { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px; background: #fdecea; color: #b42318; font-size: 11px; }
+.ed-var { max-width: 190px; }
+.toast { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; align-items: center; gap: 8px;
+  background: #1f4e79; color: #fff; padding: 10px 12px; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: 13px; }
+.toast .fechar { background: none; border: 0; color: #fff; cursor: pointer; }
+.toast .btn.mini { background: #fff; color: #1f4e79; }

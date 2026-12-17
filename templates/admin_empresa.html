@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ e.nome }}{% endblock %}
 {% block content %}
-<p class="migalha"><a href="{{ url_for('admin_empresas') }}">← Cadastro de empresas</a></p>
+<p class="migalha"><a href="{{ url_for('admin_empresas') }}">{{ ic('voltar') }} Cadastro de empresas</a></p>
 <h1>{{ e.nome }}</h1>
 <form method="post" class="form-col estreito">
   <input type="hidden" name="_csrf" value="{{ csrf() }}">
@@ -18,7 +18,10 @@
     <select name="modelo_id">{% for m in modelos %}<option value="{{ m.id }}" {{ 'selected' if m.id == modelo_e }}>{{ m.nome }}</option>{% endfor %}</select></label>
   <fieldset><legend>Obrigações / impostos que a empresa tem</legend>
     <small>Já vêm marcadas na janela do e-mail. Em cada imposto marcado dá para pôr os caminhos dos anexos dele:
-    entram no e-mail quando o item do checklist ligado ao imposto for marcado como Feito. A lista é editada em Cadastros &gt; Empresas.</small>
+    entram no e-mail quando o item do checklist ligado ao imposto for marcado como Feito. A lista é editada em Cadastros &gt; Empresas.<br>
+    <b>Vários anexos no mesmo imposto:</b> um caminho por linha (Enter entre eles). <code>MM</code>/<code>AAAA</code> (ou <code>{mm}</code>/<code>{aaaa}</code>) = mês e ano da competência;
+    <code>?</code> = um caractere qualquer; <code>*</code> = qualquer texto. Coringas pegam todos os arquivos que encaixarem (ex.: <code>DAS ??-2026.pdf</code> pega o 10 e o 11): para só o mês do e-mail, use <code>DAS MM-AAAA.pdf</code>.
+    O vencimento de cada guia em PDF é lido sozinho e vira a variável <code>{vencto + nome do imposto}</code>, ex.: <code>{venctoDIFAL}</code>.</small>
     <div class="obr-empresa">
     {% for o in obrigacoes %}
       <div class="obr-linha {{ 'marcada' if o.nome in obr_e }}">

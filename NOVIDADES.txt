@@ -1,6 +1,39 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.13 - 17/12/2026
+------------------------
+- Vencimento lido das guias em PDF: ao gerar o rascunho, o AsseCheck abre cada
+  PDF anexado e descobre sozinho o vencimento (DAS, DARF, GA-RS, DARE-SC e
+  ISS em boleto bancário). No DIFAL RS vale a data mais à frente ("Documento
+  válido para pagamento até"). Nunca adivinha: guia não reconhecida, data
+  incerta ou PDF escaneado ficam em vermelho para conferir à mão, sem travar
+  as outras guias.
+- Variáveis de vencimento por imposto: {venctoDAS}, {venctoDIFAL},
+  {venctoICMS}, {venctoISS}, {venctoINSS}, {venctoCRF}... (uma para cada
+  imposto da lista). A data vem da guia anexada daquele imposto. Se um imposto
+  tiver guias com datas diferentes, avisa e deixa para você preencher. Com
+  variável de vencimento sem valor, o e-mail não é enviado até preencher.
+- DAS: vale a data da guia; o cálculo (dia 20) fica só como conferência e
+  avisa se der diferente. {vencimento_das} continua funcionando.
+- Na tela do e-mail, cada anexo mostra o tipo da guia e o vencimento lido.
+- Seletor "{ } Inserir variável" na barra de todos os editores (e-mail,
+  mensagens prontas, configuração e assinatura), com todas as variáveis.
+- Configuração de e-mail e mensagens prontas: Cc e Cco um abaixo do outro e
+  e-mail condicional. Clique dentro de um endereço e em "Tornar condicional":
+  fica "carlos@empresa.com [DIFAL]" e esse endereço só recebe quando o DIFAL
+  estiver no e-mail. "Remover condição" volta ao normal.
+- Empresa sem movimento (Simples com DAS e faturamento zerados e nenhum
+  imposto ou retenção marcado no checklist) não gera rascunho ao finalizar,
+  também no lote. Se precisar, use "Gerar rascunho de e-mail" na empresa.
+- Ícones desenhados no lugar dos emojis: ficam iguais em qualquer Windows.
+- Atualização automática: os contadores de Pedidos e E-mails se atualizam
+  sozinhos, avisa quando chega pedido novo, e a tela de início, empresas,
+  empresa, pedidos e e-mails recarrega sozinha quando outra pessoa muda algo
+  (se você estiver digitando, só aparece o aviso com o botão Atualizar).
+- Cadastro da empresa: explicação fixa de como pôr vários anexos no mesmo
+  imposto e dos coringas (? = um caractere, * = qualquer texto).
+
 Versão 1.12 - 17/12/2026
 ------------------------
 - Cada usuário cadastra empresas para si (Cadastros > Minhas empresas, também

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ emp.nome }}{% endblock %}
 {% block content %}
-<p class="migalha"><a href="{{ url_for('empresas') }}">← Empresas</a></p>
+<p class="migalha"><a href="{{ url_for('empresas') }}">{{ ic('voltar') }} Empresas</a></p>
 <h1>{{ emp.codigo ~ ' · ' if emp.codigo }}{{ emp.nome }} <small>competência {{ comp|comp }}</small></h1>
 <div class="info-tarefa">
   <span class="st {{ t.status }}">{{ STATUS_TAREFA[t.status] }}</span>
@@ -17,7 +17,7 @@
 
 {% set enviados = emails_t|selectattr('status', 'equalto', 'enviado')|list %}
 {% if enviados and t.status != 'concluida' %}
-<div class="aviso info">✉ Atenção: o e-mail desta competência já foi enviado ao cliente
+<div class="aviso info">{{ ic('envelope') }} Atenção: o e-mail desta competência já foi enviado ao cliente
   ({% for m in enviados %}{{ m.enviado_em|dt }}{{ ' por ' ~ m.enviado_por_nome if m.enviado_por_nome }}{{ ', ' if not loop.last }}{% endfor %}).
   A empresa foi reaberta: se mudar algo, pode ser preciso mandar um novo e-mail. <a href="#email">Ver e-mails</a></div>
 {% endif %}
@@ -27,7 +27,7 @@
 <form method="post" id="form-checklist" data-marcar="{{ url_for('marcar', empresa_id=emp.id) }}">
   <input type="hidden" name="_csrf" value="{{ csrf() }}">
   {% if t.status == 'pendente' %}
-  <div class="acoes"><button class="btn primario" name="acao" value="iniciar">▶ Iniciar empresa</button>
+  <div class="acoes"><button class="btn primario" name="acao" value="iniciar">{{ ic('proximo') }} Iniciar empresa</button>
     <small>Ou marque o primeiro item: a empresa é iniciada e o tempo começa a contar na hora.</small></div>
   {% elif not fechada %}
   <p><small>Cada marcação é salva automaticamente.</small></p>
@@ -71,7 +71,7 @@
       <small>A empresa está finalizada: só dá para editar depois que um supervisor aprovar a reabertura.</small>
       {% endif %}
     {% else %}
-      <button class="btn primario" name="acao" value="finalizar" onclick="return confirm('Finalizar esta empresa? Será registrado seu usuário, a data e o tempo total.')">✔ Finalizar empresa</button>
+      <button class="btn primario" name="acao" value="finalizar" onclick="return confirm('Finalizar esta empresa? Será registrado seu usuário, a data e o tempo total.')">{{ ic('ok') }} Finalizar empresa</button>
       <span id="salvando" class="salvando"></span>
     {% endif %}
   </div>

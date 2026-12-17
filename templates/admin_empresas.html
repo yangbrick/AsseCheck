@@ -5,7 +5,7 @@
 {% if not geral %}<p><small>Aqui você cadastra e edita as suas empresas. A empresa que você adicionar ou importar fica com você.</small></p>{% endif %}
 <div class="barra-botoes">
   <button type="button" class="btn primario" onclick="abreJanela('dlg-nova')">+ Adicionar empresa</button>
-  <button type="button" class="btn" onclick="abreJanela('dlg-importar')">⇪ Importar empresas</button>
+  <button type="button" class="btn" onclick="abreJanela('dlg-importar')">{{ ic('importar') }} Importar empresas</button>
 </div>
 
 <form method="get" class="filtros">
@@ -62,7 +62,7 @@
 
 <dialog id="dlg-nova" class="janela">
   <section>
-    <h2>Adicionar empresa <button type="button" class="fechar" onclick="fechaJanela(this)" title="Fechar">✕</button></h2>
+    <h2>Adicionar empresa <button type="button" class="fechar" onclick="fechaJanela(this)" title="Fechar">{{ ic('fechar') }}</button></h2>
     <form method="post" class="form-col">
       <input type="hidden" name="_csrf" value="{{ csrf() }}">
       <input type="hidden" name="acao" value="nova">
@@ -91,7 +91,7 @@
 </dialog>
 <dialog id="dlg-importar" class="janela">
   <section>
-    <h2>Importar empresas <button type="button" class="fechar" onclick="fechaJanela(this)" title="Fechar">✕</button></h2>
+    <h2>Importar empresas <button type="button" class="fechar" onclick="fechaJanela(this)" title="Fechar">{{ ic('fechar') }}</button></h2>
     <form method="post" class="form-col">
       <input type="hidden" name="_csrf" value="{{ csrf() }}">
       <input type="hidden" name="acao" value="importar">

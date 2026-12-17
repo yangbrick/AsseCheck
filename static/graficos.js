@@ -110,7 +110,7 @@
   function conteudo(escopo, metrica) {
     var r = escopo === 'geral' ? D.geral : D.meu;
     var h = '<div class="topo-painel"><h3>' + TITULOS[metrica] + (escopo === 'geral' ? ' · escritório' : ' · minhas empresas') +
-      '</h3><button type="button" class="fechar" title="Fechar">✕</button></div><div class="graficos">' + rosca(r);
+      '</h3><button type="button" class="fechar" title="Fechar"><svg class="ic" aria-hidden="true"><use href="/static/icones.svg#fechar"/></svg></button></div><div class="graficos">' + rosca(r);
     if (escopo === 'geral' && D.equipe) {
       var lin = linhasEquipe(metrica);
       h += '<div class="bloco-barras"><p class="rot-ed">Por pessoa <small>(passe o mouse para detalhes, clique para ver as empresas)</small></p>' +

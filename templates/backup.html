@@ -9,7 +9,7 @@
   <form method="post" class="form-linha">
     <input type="hidden" name="_csrf" value="{{ csrf() }}">
     <label>Competência<input name="competencia" value="{{ comp|comp }}" size="8" placeholder="MM/AAAA" required></label>
-    <button class="btn primario">⬇ Baixar .xlsx</button>
+    <button class="btn primario">{{ ic('baixar') }} Baixar .xlsx</button>
   </form>
 </div>
 {% endblock %}

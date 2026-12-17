@@ -33,9 +33,11 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from markupsafe import Markup
 
 import condicoes as condicoes_mod
+import unicodedata
 import simples
+import guias as guias_mod
 
-VERSION = "1.12"
+VERSION = "1.13"
 
 
 # --------------------------------------------------------------------------
@@ -511,13 +513,20 @@ def link_item(it):
     if re.match(r"^[a-zA-Z]:[\\/]|^\\\\", link) or link.lower().startswith("file:"):
         cam = htmlmod.escape(link)
         return Markup(f' <button type="button" class="link-item link-pasta" data-caminho="{cam}" '
-                      f'title="Copia o caminho {cam}: cole no Explorador de Arquivos (Win+E)">📁 {texto}</button>')
+                      f'title="Copia o caminho {cam}: cole no Explorador de Arquivos (Win+E)"><svg class="ic" aria-hidden="true"><use href="/static/icones.svg#pasta"/></svg> {texto}</button>')
     if not re.match(r"^[a-z][a-z0-9+.-]*://", link, re.I) and not link.lower().startswith("mailto:"):
         link = "https://" + link
-    return Markup(f' <a class="link-item" href="{htmlmod.escape(link)}" target="_blank" rel="noopener">🔗 {texto}</a>')
+    return Markup(f' <a class="link-item" href="{htmlmod.escape(link)}" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="/static/icones.svg#link"/></svg> {texto}</a>')
 
 
 app.jinja_env.globals["link_item"] = link_item
+def ic(nome):
+    """Ícone SVG (v1.13) no lugar de emoji: igual em qualquer Windows/navegador."""
+    return Markup(f'<svg class="ic" aria-hidden="true"><use href="/static/icones.svg?v={VERSION}#{nome}"/></svg>')
+
+
+app.jinja_env.globals["ic"] = ic
+app.jinja_env.globals["variaveis_lista"] = lambda: variaveis_lista()
 app.jinja_env.globals["nomes_obrigacoes"] = lambda: [r[0] for r in db().execute(
     "SELECT nome FROM obrigacoes ORDER BY ordem, nome")]
 
@@ -1358,8 +1367,12 @@ def tarefa(empresa_id):
                     flash("Ainda há itens pendentes. Marque todos como Feito ou Não se aplica para finalizar.", "erro")
                 elif res == "ok":
                     flash(f"{emp['nome']} finalizada.", "ok")
-                    if cfg_email()["email_auto"] == "1":
-                        t = db().execute("SELECT * FROM tarefas WHERE id=?", (t["id"],)).fetchone()
+                    t = db().execute("SELECT * FROM tarefas WHERE id=?", (t["id"],)).fetchone()
+                    if cfg_email()["email_auto"] == "1" and sem_movimento(t, emp):
+                        log("Rascunho não gerado: sem movimento", empresa_id, comp, "DAS zerado e nenhum imposto marcado")
+                        flash("Sem movimento (DAS zerado e nenhum imposto ou retenção marcado): o e-mail não foi gerado. "
+                              "Se precisar avisar o cliente, use o botão \"Gerar rascunho de e-mail\".", "ok")
+                    elif cfg_email()["email_auto"] == "1":
                         eid = rascunho_direto(t, emp)
                         db().commit()
                         flash("Rascunho do e-mail gerado pelos impostos marcados no checklist.", "ok")
@@ -1916,7 +1929,7 @@ def lote():
         return redirect(voltar)
     ids = [i for i in ids if pode_acessar(i)]
     tarefas = [get_tarefa(i, comp) for i in ids]
-    feitos, ignorados = 0, 0
+    feitos, ignorados, sem_mov = 0, 0, 0
 
     if acao == "iniciar":
         for t in tarefas:
@@ -1950,7 +1963,9 @@ def lote():
             t = db().execute("SELECT * FROM tarefas WHERE id=?", (t["id"],)).fetchone()
             res = finalizar(t)
             if res == "ok":
-                rascunho_ao_finalizar(db().execute("SELECT * FROM tarefas WHERE id=?", (t["id"],)).fetchone())
+                if rascunho_ao_finalizar(db().execute("SELECT * FROM tarefas WHERE id=?", (t["id"],)).fetchone()) \
+                        == "sem_movimento":
+                    sem_mov += 1
                 feitos += 1
             elif res == "pendente":
                 ignorados += 1
@@ -1981,6 +1996,8 @@ def lote():
     msg = f"Ação em lote aplicada em {feitos} empresa(s)."
     if ignorados:
         msg += f" {ignorados} não alterada(s) (já concluídas, com itens pendentes ou sem esse item no checklist)."
+    if sem_mov:
+        msg += f" {sem_mov} sem movimento (DAS zerado e nenhum imposto marcado): e-mail não gerado."
     flash(msg, "ok" if feitos else "erro")
     return redirect(voltar)
 
@@ -2209,6 +2226,74 @@ VARIAVEIS_AJUDA = [
 ]
 
 
+def nome_venc(imposto):
+    """DAS -> venctoDAS; ICMS-ST -> venctoICMSST; 'CRF (PIS/COFINS)' -> venctoCRF."""
+    s = unicodedata.normalize("NFKD", (imposto or "").split("(")[0]).encode("ascii", "ignore").decode()
+    return "vencto" + re.sub(r"[^0-9A-Za-z]", "", s)
+
+
+def variaveis_lista():
+    """Todas as variáveis para o seletor "Inserir variável" (nome, descrição)."""
+    lst = [(k, d) for k, d in VARIAVEIS_AJUDA]
+    vistos = set()
+    for o in ["DAS"] + [r[0] for r in db().execute("SELECT nome FROM obrigacoes ORDER BY ordem, nome")]:
+        n = nome_venc(o)
+        if n.lower() != "vencto" and n.lower() not in vistos:
+            vistos.add(n.lower())
+            lst.append((n, f"vencimento lido da guia (PDF) de {o}"))
+    return lst
+
+
+def chaves_venc():
+    return {nome.lower() for nome, _ in variaveis_lista() if nome.lower().startswith("vencto")}
+
+
+def imposto_do_anexo(a, tipo):
+    """A qual imposto a guia pertence: pela origem (anexo do imposto ou da mensagem) ou, nos anexos gerais,
+    pelo tipo lido (só o DAS é identificável com certeza)."""
+    origem = a.get("origem") or ""
+    for pref in ("imposto: ", "mensagem: "):
+        if origem.startswith(pref):
+            return origem[len(pref):]
+    return "DAS" if tipo == "DAS" else None
+
+
+def vencimentos_das_guias(anexos, comp):
+    """Lê o vencimento de cada PDF anexado (guias.py). Devolve ({venctoX: data}, avisos).
+    Nunca adivinha: guia não lida, ou guias do mesmo imposto com datas diferentes, deixam a variável vazia."""
+    por_imp = {}
+    for a in anexos:
+        if not (a.get("caminho") or "").lower().endswith(".pdf"):
+            continue
+        r = guias_mod.ler_guia(a["caminho"])
+        a["guia"] = r
+        imp = imposto_do_anexo(a, r.get("tipo"))
+        if imp:
+            por_imp.setdefault(imp, []).append((a, r))
+    vv, avisos = {}, []
+    for imp, lst in por_imp.items():
+        reconhecidas = [(a, r) for a, r in lst if r.get("tipo") != "DESCONHECIDO"]
+        if not reconhecidas:
+            avisos.append(f"{imp}: guia não reconhecida ({', '.join(a['nome'] for a, _ in lst)}). "
+                          "Confira o vencimento à mão.")
+            continue
+        erros = [f"{a['nome']} ({r['erro']})" for a, r in reconhecidas if r.get("erro")]
+        datas = sorted({r["vencimento"] for _, r in reconhecidas if r.get("vencimento")},
+                       key=lambda d: (d[6:], d[3:5], d[:2]))
+        if erros:
+            avisos.append(f"{imp}: não deu para ler o vencimento com certeza: {'; '.join(erros)}. Confira à mão.")
+        elif len(datas) > 1:
+            avisos.append(f"{imp}: as guias têm vencimentos diferentes ({', '.join(datas)}). Confira e preencha.")
+        elif datas:
+            vv[nome_venc(imp).lower()] = datas[0]
+    if "venctodas" in vv:
+        calc = vencimento_das(comp)
+        if vv["venctodas"] != calc:
+            avisos.append(f"DAS: a guia vence em {vv['venctodas']} e o cálculo dava {calc}. Vale a data da guia.")
+        vv["vencimento_das"] = vv["venctodas"]
+    return vv, avisos
+
+
 def variaveis_email(emp, comp, t=None):
     ant, prox = comp_mais(comp, -1), comp_mais(comp, 1)
     v = {"empresa": emp["nome"], "codigo": emp["codigo"] or "", "cnpj": emp["cnpj"] or "",
@@ -2429,7 +2514,7 @@ def anexos_obrigacoes(emp, comp, chaves):
 
 def variaveis_extras(nomes, v):
     """Variáveis que não existem no programa ({vencimento_difal}...): por condição e gerais."""
-    conhecidas = set(v) | set(VARS_NO_ENVIO) | {"partes"}
+    conhecidas = set(v) | set(VARS_NO_ENVIO) | {"partes"} | chaves_venc()
     cfg = cfg_email()
     textos = [cfg["email_assunto"], cfg["email_corpo"], assinatura_do_usuario()]
     textos += [m["corpo"] or "" for m in mensagens_visiveis(condicional=True)]
@@ -2468,18 +2553,24 @@ def novo_rascunho(t, emp, marcadas=None, extras=None):
     v_sem_envio = {k: x for k, x in v.items() if k not in VARS_NO_ENVIO}
     g.anexos_faltando = []
     anexos, _ = procura_anexos(emp, t["competencia"])
-    cc, cco = cfg["email_cc"], cfg["email_cco"]
+    cc, cco = filtra_cond(cfg["email_cc"], chaves), filtra_cond(cfg["email_cco"], chaves)
     partes_html, usadas = "", []
     for msg in mensagens_visiveis(condicional=True):
         if chave_cond(msg["titulo"]) not in chaves:
             continue
         arqs, _ = acha_arquivos(modelos_mensagem(emp, msg), emp, t["competencia"], f"mensagem: {msg['titulo']}")
         partes_html += f'<div class="parte" data-parte="{msg["id"]}">{msg["corpo"] or ""}</div>'
-        cc, cco = junta_enderecos(cc, msg["cc"]), junta_enderecos(cco, msg["cco"])
+        cc, cco = junta_enderecos(cc, filtra_cond(msg["cc"], chaves)), junta_enderecos(cco, filtra_cond(msg["cco"], chaves))
         anexos += [a for a in arqs if a["caminho"] not in [x["caminho"] for x in anexos]]
         usadas.append(msg["titulo"])
     anexos += [a for a in anexos_obrigacoes(emp, t["competencia"], chaves)
                if a["caminho"] not in [x["caminho"] for x in anexos]]
+    vv, avisos_venc = vencimentos_das_guias(anexos, t["competencia"])
+    manuais = {k.lower() for k in (extras or {}) if (extras or {})[k]}
+    v.update({k: x for k, x in vv.items() if k not in manuais})
+    v_sem_envio = {k: x for k, x in v.items() if k not in VARS_NO_ENVIO}
+    for a in avisos_venc:
+        flash("Vencimento: " + a, "erro")
     # linhas condicionais: comparadas pela mesma chave (DIFAL == difal)
     marcadas_chave = [n for n in nomes if chave_cond(n) in chaves]
     corpo = cfg["email_corpo"] or ""
@@ -2491,6 +2582,10 @@ def novo_rascunho(t, emp, marcadas=None, extras=None):
         corpo += '<br><div class="assinatura">' + aplica_vars(
             condicoes_mod.processa_html(assinatura, marcadas_chave), v_sem_envio, True) + "</div>"
     assunto = aplica_vars(condicoes_mod.processa_texto(cfg["email_assunto"], marcadas_chave), v_sem_envio)
+    sem_venc = sorted({x for x in re.findall(r"\{(vencto\w*)\}", assunto + corpo, re.I)}, key=str.lower)
+    if sem_venc:
+        flash("Sem vencimento lido da guia: " + ", ".join("{" + x + "}" for x in sem_venc) +
+              ". Preencha no rascunho antes de enviar.", "erro")
     db().execute("DELETE FROM tarefa_condicoes WHERE tarefa_id=?", (t["id"],))
     db().executemany("INSERT OR IGNORE INTO tarefa_condicoes(tarefa_id, nome) VALUES(?,?)",
                      [(t["id"], n) for n in marcadas_chave])
@@ -2509,13 +2604,26 @@ def novo_rascunho(t, emp, marcadas=None, extras=None):
     return eid
 
 
+def sem_movimento(t, emp):
+    """Empresa do Simples com DAS e faturamento zerados e nenhum imposto/retenção marcado no checklist."""
+    if not anexos_de(emp):
+        return False
+    p = painel_simples(emp, t)
+    if (p["total"] or 0) > 0 or (p["receita_mes"] or 0) > 0:
+        return False
+    return not [i for i in impostos_dos_itens(t) if chave_cond(i) != "DAS"]
+
+
 def rascunho_ao_finalizar(t):
-    """Usado no lote (não dá para perguntar): gera com o que já vem marcado."""
+    """Usado no lote (não dá para perguntar): gera com o que já vem marcado. Devolve 'sem_movimento' se pulou."""
     if cfg_email()["email_auto"] != "1":
         return None
     if db().execute("SELECT 1 FROM emails WHERE tarefa_id=? AND status<>'enviado'", (t["id"],)).fetchone():
         return None
     emp = db().execute("SELECT * FROM empresas WHERE id=?", (t["empresa_id"],)).fetchone()
+    if sem_movimento(t, emp):
+        log("Rascunho não gerado: sem movimento", emp["id"], t["competencia"], "DAS zerado e nenhum imposto marcado")
+        return "sem_movimento"
     return novo_rascunho(t, emp)
 
 
@@ -2537,8 +2645,20 @@ def pasta_anexos_email(eid):
     return p
 
 
+def enderecos_cond(s):
+    """'a@x.com; carlos@x.com [DIFAL]' -> [('a@x.com', None), ('carlos@x.com', 'DIFAL')]"""
+    return [(m.group(1), (m.group(2) or "").strip() or None)
+            for m in re.finditer(r"([^\s;,\[\]]+)(?:\s*\[([^\]]*)\])?", s or "")]
+
+
+def filtra_cond(s, chaves):
+    """Só os endereços sem condição ou cuja condição (imposto) está marcada no e-mail."""
+    return "; ".join(e for e, c in enderecos_cond(s) if not c or chave_cond(c) in chaves)
+
+
 def lista_enderecos(s):
-    return [x.strip() for x in re.split(r"[;,\s]+", s or "") if x.strip()]
+    s = re.sub(r"\[[^\]]*\]", " ", s or "")
+    return [x.strip() for x in re.split(r"[;,\s]+", s) if x.strip()]
 
 
 def texto_de_html(h):
@@ -2728,6 +2848,9 @@ def email_editar(eid):
                 flash("Informe o destinatário (Para).", "erro")
             elif faltando:
                 flash("Anexo(s) não encontrado(s) no disco: " + ", ".join(faltando), "erro")
+            elif re.search(r"\{vencto\w*\}", assunto + corpo, re.I):
+                flash("Preencha os vencimentos que ficaram sem valor (" + ", ".join(sorted(set(
+                    re.findall(r"\{vencto\w*\}", assunto + corpo, re.I)))) + ") antes de enviar.", "erro")
             else:
                 ve = vars_envio()  # {cumprimento}, {data_envio}, {hora_envio} pelo horário do envio
                 assunto_env, corpo_env = aplica_vars(assunto, ve), aplica_vars(corpo, ve, escapar=True)
@@ -2763,15 +2886,37 @@ def email_editar(eid):
     emp = db().execute("SELECT * FROM empresas WHERE id=?", (m["empresa_id"],)).fetchone()
     t = db().execute("SELECT * FROM tarefas WHERE id=?", (m["tarefa_id"],)).fetchone() if m["tarefa_id"] else None
     v = {k: x for k, x in variaveis_email(emp, m["competencia"], t).items() if k not in VARS_NO_ENVIO}
+    vv, avisos_venc = vencimentos_das_guias(anexos, m["competencia"])
+    v.update(vv)
+    chaves_m = {chave_cond(r[0]) for r in db().execute("SELECT nome FROM tarefa_condicoes WHERE tarefa_id=?",
+                                                        (m["tarefa_id"] or 0,))}
+    sem_venc = sorted(set(re.findall(r"\{vencto\w*\}", (m["assunto"] or "") + (m["corpo"] or ""), re.I))) \
+        if m["status"] != "enviado" else []
     msgs = [{"id": r["id"], "titulo": r["titulo"], "corpo": aplica_vars(r["corpo"], v, True),
-             "assunto": aplica_vars(r["assunto"], v), "cc": r["cc"] or "", "cco": r["cco"] or "",
+             "assunto": aplica_vars(r["assunto"], v),
+             "cc": filtra_cond(r["cc"], chaves_m | {chave_cond(r["titulo"])}),
+             "cco": filtra_cond(r["cco"], chaves_m | {chave_cond(r["titulo"])}),
              "tem_anexos": bool((modelos_mensagem(emp, r) or "").strip())}
             for r in mensagens_visiveis()]
     ja = {a["caminho"] for a in anexos}
     nao_achados = [f for f in json.loads(m["avisos"] or "[]") if f["caminho"] not in ja] \
         if m["status"] != "enviado" else []
     return render_template("email.html", m=m, anexos=anexos, mensagens=msgs, nao_achados=nao_achados,
+                           avisos_venc=avisos_venc if m["status"] != "enviado" else [], sem_venc=sem_venc,
                            assinatura=aplica_vars(assinatura_do_usuario(), v, True))
+
+
+@app.route("/atualizacoes")
+@login_required
+def atualizacoes():
+    """Consulta leve das telas abertas (v1.13): contadores do menu e se houve mudança feita por outra pessoa."""
+    sql, args = "SELECT COALESCE(MAX(id), 0) FROM logs WHERE COALESCE(usuario_id, 0)<>?", [g.user["id"]]
+    emp = request.args.get("empresa", "")
+    if emp.isdigit():
+        sql += " AND empresa_id=?"
+        args.append(int(emp))
+    return {"pedidos": n_pedidos_para(g.user["id"]), "rascunhos": n_rascunhos(),
+            "mudanca": db().execute(sql, args).fetchone()[0]}
 
 
 @app.route("/emails/<int:eid>/anexo/<int:i>")
@@ -2821,7 +2966,7 @@ def admin_email():
     if emp is not None and cfg["email_anexos"]:
         achados, procurados = procura_anexos(emp, comp_atual())
         exemplo = {"empresa": emp["nome"], "procurados": procurados, "achados": achados}
-    return render_template("admin_email.html", cfg=cfg, exemplo=exemplo, VARIAVEIS=VARIAVEIS_AJUDA)
+    return render_template("admin_email.html", cfg=cfg, exemplo=exemplo, VARIAVEIS=variaveis_lista())
 
 
 @app.route("/mensagens", methods=["GET", "POST"])

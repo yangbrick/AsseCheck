@@ -5,14 +5,14 @@
 {% if pode('empresas') %}
 <h2>Alterações de cadastro</h2>
 <table class="tabela">
-  <thead><tr><th>Data</th><th>Empresa</th><th>Pedido por</th><th>Para</th><th>Alteração (atual → pedido)</th><th>Motivo</th><th>Responder</th></tr></thead>
+  <thead><tr><th>Data</th><th>Empresa</th><th>Pedido por</th><th>Para</th><th>Alteração (atual {{ ic('seta') }} pedido)</th><th>Motivo</th><th>Responder</th></tr></thead>
   <tbody>
   {% for p, difs in cad %}
     <tr class="{{ 'destaque' if p.status == 'pendente' and p.destinatario_id == user.id }}">
       <td class="data">{{ p.criado_em|dt }}</td>
       <td><a href="{{ url_for('admin_empresa', eid=p.empresa_id) }}">{{ p.codigo ~ ' · ' if p.codigo }}{{ p.empresa }}</a></td>
       <td>{{ p.solicitante }}</td><td>{{ p.destinatario }}{% if p.destinatario_id == user.id %} <small class="tag">você</small>{% endif %}</td>
-      <td><small>{% for nome, antes, depois in difs %}<b>{{ nome }}</b>: {{ antes }} → {{ depois }}{% if not loop.last %}<br>{% endif %}{% endfor %}</small></td>
+      <td><small>{% for nome, antes, depois in difs %}<b>{{ nome }}</b>: {{ antes }} {{ ic('seta') }} {{ depois }}{% if not loop.last %}<br>{% endif %}{% endfor %}</small></td>
       <td>{{ p.motivo or '' }}</td>
       <td>{% if p.status == 'pendente' %}
         <form method="post" class="form-linha">
