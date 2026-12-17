@@ -323,3 +323,6 @@ form.comp .passo:hover { background: rgba(255,255,255,.3); }
 .val-barra { text-align: right; white-space: nowrap; }
 .trilho { justify-content: flex-start; }
 .legenda .leg-itens { font-weight: 600; margin-bottom: 2px; }
+/* v1.11 */
+.tabela.controle tr.linha-link { cursor: pointer; }
+.tabela.controle tr.linha-link:hover td { background: #f2f6fb; }

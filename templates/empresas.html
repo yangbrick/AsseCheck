@@ -36,7 +36,7 @@
       <option value="iniciar">Iniciar</option>
       <option value="finalizar">Finalizar</option>
       {% if pode('reabrir') %}<option value="reabrir">Reabrir</option>{% endif %}
-      {% if pode('usuarios') %}
+      {% if pode_atribuir() %}
       <option value="atribuir">Atribuir responsável</option>
       <option value="desatribuir">Remover responsável</option>
       {% endif %}
@@ -51,7 +51,7 @@
         <option value="ok">Feito</option><option value="na">Não se aplica</option><option value="pendente">Pendente</option>
       </select>
     </span>
-    {% if pode('usuarios') %}
+    {% if pode_atribuir() %}
     <span class="opc opc-atribuir opc-desatribuir">
       <select name="usuario_id">
         <option value="">Usuário…</option>

@@ -1,6 +1,41 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.11 - 17/12/2026 (correções e segurança)
+------------------------------------------------
+Revisão geral do código (Demo: problemas; Sant: melhorias; Fred: resumo).
+- Atribuir empresas a usuários agora é só do Administrador (lote, cadastro da
+  empresa, nova empresa, importar e tela do usuário). Quem tem a permissão
+  "usuários" cria apenas usuários comuns; supervisor só o Administrador cria
+  ou edita.
+- Início: com nada marcado, a rosca mostra as empresas por status (e anima);
+  as barras de "minhas empresas" abrem a empresa; a linha inteira da tabela de
+  empresas abre a empresa; um clique duplo no cartão não abre e fecha mais.
+- Modelo de checklist: aviso quando nenhuma empresa usa o modelo (por isso os
+  itens dele "somem" dos checklists). No cadastro da empresa, um modelo
+  desativado continua aparecendo, e salvar a empresa não troca mais para o
+  Padrão sozinho.
+- Segurança:
+  - um anexo não pode ser arquivo do próprio sistema (banco, configuração,
+    backups) nem executável;
+  - os anexos abrem sempre como download;
+  - o texto de e-mails, mensagens e assinaturas passa por um filtro que só
+    deixa a formatação (sem scripts);
+  - depois de 5 senhas erradas, o login espera 5 minutos;
+  - os links de "voltar" só levam a páginas do próprio sistema.
+- Checklist: salvar ou finalizar não desfaz mais o que outra pessoa marcou
+  enquanto a página estava aberta (só grava o que você mudou).
+- E-mail: clique duplo em Enviar não manda o e-mail duas vezes. Um anexo
+  enviado com o mesmo nome de outro não o substitui mais.
+- Mês fechado: WhatsApp, Obs. e gerar e-mail também ficam travados.
+- Competência: até 3 meses à frente (evita criar meses por engano).
+- Tempo: o valor de antes da 1.10 fica guardado no banco; apagar o log não
+  diminui mais o tempo das empresas em aberto.
+- Backup automático: todo dia (e sempre que o sistema abre) uma cópia do
+  banco vai para a pasta "backups_automaticos", ao lado do .exe. Ficam os
+  últimos 30 dias.
+- Início mais rápido (índices no banco).
+
 Versão 1.10 - 17/12/2026
 ------------------------
 - Início: nova tabela por empresa da competência com EMPRESA | CNPJ | Cidade | UF

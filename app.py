@@ -6,6 +6,7 @@ a partir de qualquer PC da rede do escritório.
 import csv
 import glob as globmod
 import html as htmlmod
+import html.parser as htmlparser
 import io
 import json
 import mimetypes
@@ -16,6 +17,7 @@ import ssl
 import secrets
 import socket
 import sqlite3
+import time
 import sys
 import threading
 import webbrowser
@@ -33,7 +35,7 @@ from markupsafe import Markup
 import condicoes as condicoes_mod
 import simples
 
-VERSION = "1.10.0"
+VERSION = "1.11.0"
 
 
 # --------------------------------------------------------------------------
@@ -70,8 +72,7 @@ PERMISSOES = [
     ("checklist_empresa", "Adicionar, editar e remover itens do checklist de uma empresa"),
     ("checklist_modelo", "Editar o modelo geral do checklist"),
     ("empresas", "Cadastrar e editar empresas"),
-    ("usuarios", "Cadastrar usuários e atribuir empresas"),
-    ("backup", "Baixar backup do banco de dados"),
+    ("usuarios", "Cadastrar usuários (atribuir empresas é só do Administrador)"),
     ("relatorios", "Ver o relatório mensal (tempos e quem finalizou)"),
     ("fechar_competencia", "Fechar competência (trava o mês)"),
     ("config_email", "Configurar e-mail, modelos e mensagens prontas"),
@@ -321,7 +322,11 @@ def init_db():
     if not con.execute("SELECT 1 FROM config WHERE chave='tempo_v19'").fetchone():
         migra_tempos(con)
         con.execute("INSERT INTO config(chave, valor) VALUES('tempo_v19', ?)", (agora(),))
+    add_cols("tarefas", ["tempo_antes_v110 INTEGER"])
+    con.execute("CREATE INDEX IF NOT EXISTS ix_logs_emp_comp ON logs(empresa_id, competencia, criado_em)")
+    con.execute("CREATE INDEX IF NOT EXISTS ix_tarefas_comp ON tarefas(competencia, empresa_id)")
     if not con.execute("SELECT 1 FROM config WHERE chave='tempo_v110'").fetchone():
+        con.execute("UPDATE tarefas SET tempo_antes_v110=tempo_acumulado WHERE tempo_antes_v110 IS NULL")
         migra_tempos_ativos(con)
         con.execute("INSERT INTO config(chave, valor) VALUES('tempo_v110', ?)", (agora(),))
     add_cols("email_mensagens", ["assunto TEXT", "cc TEXT", "cco TEXT", "anexos TEXT",
@@ -460,6 +465,7 @@ def fmt_dur(seg):
     return f"{m}min"
 
 
+ENVIO_LOCK = threading.Lock()
 PAUSA_SEG = 20 * 60  # sem nenhuma ação por mais que isso, o tempo para de contar (a empresa ficou parada)
 
 
@@ -573,6 +579,7 @@ def inject():
     n_pedidos = n_pedidos_para(g.user["id"]) if g.get("user") is not None else 0
     return {
         "pode": pode,
+        "pode_atribuir": pode_atribuir,
         "PERFIS": PERFIS,
         "n_pedidos": n_pedidos,
         "n_rascunhos": n_rascunhos(),
@@ -642,6 +649,19 @@ def pode(perm):
     return perm in g.get("perms", set())
 
 
+def interno(url, padrao="/"):
+    """Só deixa voltar para páginas do próprio sistema (evita redirecionar para outro site)."""
+    url = (url or "").strip()
+    if not url.startswith("/") or url.startswith("//") or url.startswith("/\\") or "\\" in url[:3]:
+        return padrao
+    return url
+
+
+def pode_atribuir():
+    """Só o Administrador define quem é responsável por cada empresa."""
+    return is_admin()
+
+
 def log_so_admin():
     if "log_so_admin" not in g:
         r = db().execute("SELECT valor FROM config WHERE chave='log_so_admin'").fetchone()
@@ -686,13 +706,25 @@ def pode_acessar(empresa_id):
                         (g.user["id"], empresa_id)).fetchone() is not None
 
 
+FALHAS_LOGIN = {}  # (ip, login) -> horários das tentativas erradas
+MAX_FALHAS, ESPERA_SEG = 5, 5 * 60
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
         lg = request.form.get("login", "").strip()
         pw = request.form.get("senha", "")
+        chave = (request.remote_addr, lg.lower())
+        agora_ts = time.time()
+        recentes = [x for x in FALHAS_LOGIN.get(chave, []) if agora_ts - x < ESPERA_SEG]
+        if len(recentes) >= MAX_FALHAS:
+            falta = int(ESPERA_SEG - (agora_ts - recentes[0])) // 60 + 1
+            flash(f"Muitas tentativas erradas. Aguarde {falta} min e tente de novo.", "erro")
+            return render_template("login.html")
         u = db().execute("SELECT * FROM usuarios WHERE login=?", (lg,)).fetchone()
         if u and u["ativo"] and check_password_hash(u["senha_hash"], pw):
+            FALHAS_LOGIN.pop(chave, None)
             token = session.get("_csrf")
             session.clear()
             session["_csrf"] = token or secrets.token_hex(16)
@@ -701,7 +733,8 @@ def login():
             log("Login", usuario_id=u["id"])
             db().commit()
             nxt = request.args.get("next") or ""
-            return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("dashboard"))
+            return redirect(interno(nxt, url_for("dashboard")))
+        FALHAS_LOGIN[chave] = recentes + [agora_ts]
         flash("Login ou senha inválidos.", "erro")
     return render_template("login.html")
 
@@ -748,11 +781,14 @@ def set_competencia():
     passo = request.form.get("passo", "")
     if passo in ("-1", "1"):
         c = comp_mais(c or comp_atual(), int(passo))
-    if c:
+    hoje = date.today().strftime("%Y-%m")
+    if c and c > comp_mais(hoje, 3):
+        flash(f"Competência {fmt_comp(c)} está longe demais no futuro (vai até {fmt_comp(comp_mais(hoje, 3))}).", "erro")
+    elif c:
         session["competencia"] = c
     else:
         flash("Competência inválida: digite no formato MM/AAAA, por exemplo 11/2026.", "erro")
-    return redirect(request.form.get("voltar") or url_for("dashboard"))
+    return redirect(interno(request.form.get("voltar"), url_for("dashboard")))
 
 
 def le_comp(txt):
@@ -837,6 +873,11 @@ def definir_modelo(empresa_id, modelo_id, comp):
 def nome_modelo(mid):
     r = db().execute("SELECT nome FROM checklist_modelos WHERE id=?", (mid,)).fetchone()
     return r[0] if r else "?"
+
+
+def modelos_para_empresa(atual):
+    """Modelos ativos + o modelo atual da empresa (mesmo desativado), para o select não trocar sozinho para o Padrão."""
+    return [m for m in modelos_checklist(False) if m["ativo"] or m["id"] == atual]
 
 
 def modelos_checklist(so_ativos=True):
@@ -998,7 +1039,7 @@ def dashboard():
     ctx["ordem"], ctx["ordens"], ctx["ORDENS_FIXAS"] = ordem, minhas_ordens(), ORDENS_FIXAS
     # dados dos gráficos que abrem ao clicar nos cartões
     graf = {"meu": ctx["r"], "minhas": [
-        {"nome": t["nome"], "status": t["status"], "seg": tempo_seg(t) or 0, "tempo": f_dur(t),
+        {"id": t["empresa_id"], "nome": t["nome"], "status": t["status"], "seg": tempo_seg(t) or 0, "tempo": f_dur(t),
          "feitos": t["feitos"], "itens": t["n_itens"]} for t in minhas]}
     if ctx.get("geral"):
         graf["geral"] = ctx["geral"]
@@ -1149,7 +1190,7 @@ def ordens():
                      (g.user["id"], f"ordem:{atual['id']}"))
         flash(f'Ordem "{atual["nome"]}" excluída.', "ok")
     db().commit()
-    return redirect(request.form.get("voltar") or url_for("dashboard"))
+    return redirect(interno(request.form.get("voltar"), url_for("dashboard")))
 
 
 @app.route("/empresas")
@@ -1287,6 +1328,9 @@ def tarefa(empresa_id):
                 if st not in STATUS_ITEM:
                     st = "pendente"
                 obs = request.form.get(f"obs_{it['id']}", "").strip()
+                orig = request.form.get(f"orig_{it['id']}")
+                if orig is not None and orig == st and request.form.get(f"origobs_{it['id']}", "").strip() == obs:
+                    continue  # não mexeu neste item: não desfaz o que outra pessoa marcou enquanto a página estava aberta
                 if marcar_item(t, it, st, obs):
                     alterados.append(f"{it['descricao']}: {STATUS_ITEM[st]}" + (f" ({obs})" if obs else ""))
             if alterados:
@@ -1728,7 +1772,8 @@ def pedir_cadastro(empresa_id):
                         (empresa_id,)).fetchall()
     return render_template("pedir_cadastro.html", e=emp, anexos_e=anexos_de(emp), aprovadores=aprovadores,
                            obrigacoes=obrigacoes_lista(), obr_e=obrigacoes_da_empresa(empresa_id),
-                           modelos=modelos_checklist(), modelo_e=modelo_da_empresa(empresa_id, comp_atual()),
+                           modelos=modelos_para_empresa(modelo_da_empresa(empresa_id, comp_atual())),
+                           modelo_e=modelo_da_empresa(empresa_id, comp_atual()),
                            meus=meus, CAMPOS=dict(CAMPOS_CADASTRO), valor_campo=valor_campo,
                            STATUS_PEDIDO=STATUS_PEDIDO)
 
@@ -1850,7 +1895,7 @@ def lote():
     comp = comp_atual()
     ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()]
     acao = request.form.get("acao_lote", "")
-    voltar = request.form.get("voltar") or url_for("empresas")
+    voltar = interno(request.form.get("voltar"), url_for("empresas"))
     if not ids:
         flash("Selecione ao menos uma empresa.", "erro")
         return redirect(voltar)
@@ -1899,7 +1944,7 @@ def lote():
             if reabrir(t, "Reabertura em lote"):
                 resolver_pedidos_da_tarefa(t, "aprovado", "Reaberta em lote")
                 feitos += 1
-    elif acao in ("atribuir", "desatribuir") and pode("usuarios"):
+    elif acao in ("atribuir", "desatribuir") and pode_atribuir():
         uid = request.form.get("usuario_id", "")
         u = db().execute("SELECT * FROM usuarios WHERE id=?", (uid if uid.isdigit() else 0,)).fetchone()
         if not u:
@@ -1936,7 +1981,8 @@ def comp_fechada(c):
 
 
 # telas que alteram dados da competência selecionada
-BLOQUEADAS_SE_FECHADA = {"tarefa", "marcar", "faturamento", "editar_itens", "pedir_reabertura", "lote",
+BLOQUEADAS_SE_FECHADA = {"tarefa", "marcar", "faturamento", "editar_itens", "pedir_reabertura", "lote", "controle",
+                         "gerar_email",
                          "admin_checklist"}
 
 
@@ -1980,7 +2026,7 @@ def fechar_competencia():
             log("Fechou competência", competencia=c)
             flash(f"Competência {fmt_comp(c)} fechada. Nada mais pode ser alterado nela.", "ok")
     db().commit()
-    return redirect(request.form.get("voltar") or url_for("relatorio"))
+    return redirect(interno(request.form.get("voltar"), url_for("relatorio")))
 
 
 # --------------------------------------------------------------------------
@@ -2036,13 +2082,85 @@ def cfg_email():
     return {k: get_config(k, EMAIL_PADRAO.get(k, "")) for k in EMAIL_CFG}
 
 
+TAGS_OK = {"p", "br", "b", "strong", "i", "em", "u", "s", "strike", "span", "div", "font", "a", "ul", "ol", "li",
+           "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tfoot", "tr", "td", "th",
+           "hr", "img", "sub", "sup", "pre", "code", "small", "big", "center", "col", "colgroup", "caption"}
+TAGS_SEM_FIM = {"br", "hr", "img", "col"}
+ATTRS_OK = {"style", "class", "href", "target", "color", "face", "size", "align", "valign", "colspan", "rowspan",
+            "width", "height", "src", "alt", "title", "border", "cellpadding", "cellspacing", "bgcolor", "rel",
+            "contenteditable", "dir"}
+
+
+class _Limpador(htmlparser.HTMLParser):
+    """Sanitizador por lista do que é permitido: só tags/atributos de formatação de e-mail."""
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.out, self.pula = [], 0
+
+    def _url_ok(self, v, img=False):
+        v = re.sub(r"[\s\x00-\x1f]", "", htmlmod.unescape(v or "")).lower()
+        if img:
+            return v.startswith(("http://", "https://", "cid:", "data:image/png", "data:image/jpeg", "data:image/gif"))
+        return v.startswith(("http://", "https://", "mailto:", "#", "tel:")) or not re.match(r"^[a-z][a-z0-9+.-]*:", v)
+
+    def _attrs(self, tag, attrs):
+        out = []
+        for k, v in attrs:
+            k = (k or "").lower()
+            v = v or ""
+            if not (k in ATTRS_OK or re.fullmatch(r"data-[a-z0-9-]+", k)):
+                continue
+            if k == "href" and not self._url_ok(v):
+                continue
+            if k == "src" and not self._url_ok(v, img=True):
+                continue
+            if k == "style" and re.search(r"(?i)expression|javascript:|behavior|@import|url\s*\(", htmlmod.unescape(v)):
+                continue
+            if k == "contenteditable":
+                continue
+            out.append(f' {k}="{htmlmod.escape(htmlmod.unescape(v), quote=True)}"')
+        if tag == "a" and any(k == "target" for k, _ in attrs):
+            out.append(' rel="noopener noreferrer"')
+        return "".join(out)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style", "iframe", "object", "embed", "noscript", "template", "svg", "math"):
+            self.pula += 1
+            return
+        if self.pula or tag not in TAGS_OK:
+            return
+        self.out.append(f"<{tag}{self._attrs(tag, attrs)}>")
+
+    def handle_startendtag(self, tag, attrs):
+        if not self.pula and tag in TAGS_OK:
+            self.out.append(f"<{tag}{self._attrs(tag, attrs)}>")
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style", "iframe", "object", "embed", "noscript", "template", "svg", "math"):
+            self.pula = max(0, self.pula - 1)
+            return
+        if not self.pula and tag in TAGS_OK and tag not in TAGS_SEM_FIM:
+            self.out.append(f"</{tag}>")
+
+    def handle_data(self, data):
+        if not self.pula:
+            self.out.append(htmlmod.escape(data, quote=False))
+
+    def handle_entityref(self, name):
+        if not self.pula:
+            self.out.append(f"&{name};")
+
+    def handle_charref(self, name):
+        if not self.pula:
+            self.out.append(f"&#{name};")
+
+
 def limpa_html(h):
-    """Remove scripts e atributos perigosos do HTML vindo do editor."""
-    h = h or ""
-    h = re.sub(r"(?is)<(script|style|iframe|object|embed)\b.*?(</\1>|$)", "", h)
-    h = re.sub(r"(?i)\son\w+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", "", h)
-    h = re.sub(r"(?i)(href|src)\s*=\s*([\"'])\s*javascript:[^\"']*\2", r'\1="#"', h)
-    return h
+    """Limpa o HTML vindo do editor: fica só a formatação (sem scripts, eventos, links javascript: etc.)."""
+    p = _Limpador()
+    p.feed(h or "")
+    p.close()
+    return "".join(p.out)
 
 
 def cumprimento(quando=None):
@@ -2132,6 +2250,26 @@ def caminho_modelo(modelo, v, comp):
     return c
 
 
+EXT_PROIBIDAS = (".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".json", ".py", ".pyc", ".exe", ".bat", ".cmd",
+                 ".ps1", ".vbs", ".lnk", ".log", ".key", ".pem", ".pfx", ".p12")
+
+
+def anexo_permitido(caminho):
+    """Um anexo nunca pode ser um arquivo do próprio sistema (banco, configuração, backups...) nem um
+    executável/certificado. Os enviados pelo editor (pasta anexos_email) são permitidos."""
+    try:
+        real = os.path.normcase(os.path.realpath(caminho))
+    except (OSError, ValueError):
+        return False
+    base = os.path.normcase(os.path.realpath(DATA_DIR))
+    enviados = os.path.normcase(os.path.realpath(os.path.join(DATA_DIR, "anexos_email")))
+    if real.startswith(enviados + os.sep):
+        return not real.endswith(EXT_PROIBIDAS[:5])
+    if real == base or real.startswith(base + os.sep):
+        return False
+    return not real.endswith(EXT_PROIBIDAS)
+
+
 def acha_arquivos(modelos, emp, comp, origem):
     v = variaveis_email(emp, comp)
     achados, procurados = [], []
@@ -2143,8 +2281,11 @@ def acha_arquivos(modelos, emp, comp, origem):
         lista = sorted(globmod.glob(c)) if any(x in c for x in "*?[") else ([c] if os.path.isfile(c) else [])
         if not lista and g.get("anexos_faltando") is not None:
             g.anexos_faltando.append({"caminho": c, "origem": origem})
+        bloqueados = [a for a in lista if os.path.isfile(a) and not anexo_permitido(a)]
+        if bloqueados and g.get("anexos_faltando") is not None:
+            g.anexos_faltando.append({"caminho": c, "origem": f"{origem} (bloqueado: arquivo do sistema ou tipo não permitido)"})
         for arq in lista:
-            if os.path.isfile(arq) and arq not in [a["caminho"] for a in achados]:
+            if os.path.isfile(arq) and anexo_permitido(arq) and arq not in [a["caminho"] for a in achados]:
                 achados.append({"caminho": arq, "nome": os.path.basename(arq), "origem": origem})
     return achados, procurados
 
@@ -2397,6 +2538,8 @@ def enviar_smtp(cfg, para, cc, assunto, corpo_html, anexos, cco=()):
     msg.add_alternative(f'<html><body style="font-family:Arial,sans-serif;font-size:small">{corpo_html}</body></html>',
                         subtype="html")
     for a in anexos:
+        if not anexo_permitido(a["caminho"]):
+            raise ValueError(f"Anexo não permitido: {a['nome']}")
         with open(a["caminho"], "rb") as fh:
             dados = fh.read()
         tipo = (mimetypes.guess_type(a["nome"])[0] or "application/octet-stream").split("/", 1)
@@ -2515,12 +2658,22 @@ def email_editar(eid):
         anexos = [a for i, a in enumerate(anexos) if str(i) in manter]
         for f in request.files.getlist("novos_anexos"):
             if f and f.filename:
-                nome = os.path.basename(f.filename.replace("\\", "/"))
-                destino = os.path.join(pasta_anexos_email(eid), nome)
+                nome = os.path.basename(f.filename.replace("\\", "/")).strip().strip(".")
+                nome = re.sub(r'[<>:"|?*\x00-\x1f]', "_", nome) or "anexo"
+                if nome.lower().endswith(EXT_PROIBIDAS[:5]):
+                    flash(f"Arquivo {nome} não permitido como anexo.", "erro")
+                    continue
+                pasta = pasta_anexos_email(eid)
+                raiz, ext = os.path.splitext(nome)
+                destino, n = os.path.join(pasta, nome), 2
+                while os.path.exists(destino):  # não sobrescreve um anexo com o mesmo nome
+                    nome = f"{raiz} ({n}){ext}"
+                    destino, n = os.path.join(pasta, nome), n + 1
                 f.save(destino)
                 anexos.append({"caminho": destino, "nome": nome, "origem": "enviado"})
         emp = db().execute("SELECT * FROM empresas WHERE id=?", (m["empresa_id"],)).fetchone()
-        for mid in {int(x) for x in request.form.getlist("anexos_msg") if x.isdigit()}:
+        visiveis = {r["id"] for r in mensagens_visiveis()}
+        for mid in {int(x) for x in request.form.getlist("anexos_msg") if x.isdigit()} & visiveis:
             msg = db().execute("SELECT * FROM email_mensagens WHERE id=?", (mid,)).fetchone()
             if msg is not None:
                 arqs, _ = acha_arquivos(modelos_mensagem(emp, msg), emp, m["competencia"],
@@ -2553,21 +2706,26 @@ def email_editar(eid):
             else:
                 ve = vars_envio()  # {cumprimento}, {data_envio}, {hora_envio} pelo horário do envio
                 assunto_env, corpo_env = aplica_vars(assunto, ve), aplica_vars(corpo, ve, escapar=True)
-                try:
-                    enviar_smtp(cfg_email(), dest, lista_enderecos(cc), assunto_env, corpo_env, anexos,
-                                lista_enderecos(cco))
-                except Exception as ex:  # noqa: BLE001 - mostra o erro do servidor de e-mail ao usuário
-                    db().execute("UPDATE emails SET status='erro', erro=? WHERE id=?", (str(ex)[:500], eid))
-                    log("Erro ao enviar e-mail", m["empresa_id"], m["competencia"], str(ex)[:300])
-                    db().commit()
-                    flash(f"Não foi possível enviar: {ex}", "erro")
-                    return redirect(url_for("email_editar", eid=eid))
-                db().execute("UPDATE emails SET status='enviado', erro=NULL, enviado_em=?, enviado_por=?, "
-                             "assunto_enviado=?, corpo_enviado=? WHERE id=?",
-                             (agora(), g.user["id"], assunto_env, corpo_env, eid))
-                log("Enviou e-mail", m["empresa_id"], m["competencia"],
-                    f"Para {', '.join(dest)}: {assunto_env} ({len(anexos)} anexo(s))")
                 db().commit()
+                with ENVIO_LOCK:  # clique duplo / duas pessoas ao mesmo tempo: envia uma vez só
+                    if db().execute("SELECT status FROM emails WHERE id=?", (eid,)).fetchone()[0] == "enviado":
+                        flash("Este e-mail já foi enviado.", "erro")
+                        return redirect(url_for("email_editar", eid=eid))
+                    try:
+                        enviar_smtp(cfg_email(), dest, lista_enderecos(cc), assunto_env, corpo_env, anexos,
+                                    lista_enderecos(cco))
+                    except Exception as ex:  # noqa: BLE001 - mostra o erro do servidor de e-mail ao usuário
+                        db().execute("UPDATE emails SET status='erro', erro=? WHERE id=?", (str(ex)[:500], eid))
+                        log("Erro ao enviar e-mail", m["empresa_id"], m["competencia"], str(ex)[:300])
+                        db().commit()
+                        flash(f"Não foi possível enviar: {ex}", "erro")
+                        return redirect(url_for("email_editar", eid=eid))
+                    db().execute("UPDATE emails SET status='enviado', erro=NULL, enviado_em=?, enviado_por=?, "
+                                 "assunto_enviado=?, corpo_enviado=? WHERE id=?",
+                                 (agora(), g.user["id"], assunto_env, corpo_env, eid))
+                    log("Enviou e-mail", m["empresa_id"], m["competencia"],
+                        f"Para {', '.join(dest)}: {assunto_env} ({len(anexos)} anexo(s))")
+                    db().commit()
                 flash("E-mail enviado.", "ok")
                 return redirect(url_for("email_editar", eid=eid))
         elif acao == "salvar":
@@ -2596,9 +2754,11 @@ def email_editar(eid):
 def email_anexo(eid, i):
     m = email_ou_404(eid)
     anexos = json.loads(m["anexos"] or "[]")
-    if i >= len(anexos) or not os.path.isfile(anexos[i]["caminho"]):
+    if i >= len(anexos) or not os.path.isfile(anexos[i]["caminho"]) or not anexo_permitido(anexos[i]["caminho"]):
         abort(404)
-    return send_file(anexos[i]["caminho"], as_attachment=False, download_name=anexos[i]["nome"])
+    # sempre como download: um .html anexado não pode abrir como página dentro do sistema
+    return send_file(anexos[i]["caminho"], as_attachment=True, download_name=anexos[i]["nome"],
+                     mimetype="application/octet-stream")
 
 
 @app.route("/admin/email", methods=["GET", "POST"])
@@ -2803,6 +2963,9 @@ def logs():
 @app.route("/logs/apagar", methods=["POST"])
 @admin_required
 def logs_apagar():
+    # congela o tempo das empresas em aberto (ele é calculado pelos logs) antes de apagar
+    for t in db().execute("SELECT * FROM tarefas WHERE status<>'concluida' AND iniciado_em IS NOT NULL").fetchall():
+        db().execute("UPDATE tarefas SET tempo_acumulado=?, reaberto_em=? WHERE id=?", (tempo_seg(t) or 0, agora(), t["id"]))
     n = db().execute("DELETE FROM logs WHERE id IN (SELECT log_id FROM logs_exportados_ids)").rowcount
     db().execute("DELETE FROM logs_exportados_ids")
     if not n:
@@ -2841,8 +3004,8 @@ def csv_response(nome, cab, linhas):
 # Supervisor: cadastros
 # --------------------------------------------------------------------------
 def perfis_permitidos():
-    """Administrador cria qualquer perfil; quem tem a permissão 'usuarios' cria supervisores e usuários."""
-    return list(PERFIS) if is_admin() else ["supervisor", "usuario"]
+    """Administrador cria qualquer perfil; quem tem a permissão 'usuarios' (sem ser admin) só cria Usuário."""
+    return list(PERFIS) if is_admin() else ["usuario"]
 
 
 def gravar_permissoes(uid, perms):
@@ -2889,8 +3052,8 @@ def admin_usuario(uid):
     u = db().execute("SELECT * FROM usuarios WHERE id=? AND apagado=0", (uid,)).fetchone()
     if u is None:
         abort(404)
-    if u["perfil"] == "admin" and not is_admin():
-        abort(403)
+    if u["perfil"] in ("admin", "supervisor") and not is_admin() and uid != g.user["id"]:
+        abort(403)  # supervisor e administrador só o Administrador edita
     if request.method == "POST":
         nome = request.form.get("nome", "").strip() or u["nome"]
         perfil = request.form.get("perfil", u["perfil"])
@@ -2905,6 +3068,8 @@ def admin_usuario(uid):
             flash("É preciso ter pelo menos um Administrador ativo.", "erro")
             return redirect(url_for("admin_usuario", uid=uid))
         senha = request.form.get("senha", "")
+        if senha and uid == g.user["id"] and not is_admin():
+            senha = ""  # a própria senha se troca em "Senha"
         if senha and len(senha) < 4:
             flash("Senha muito curta (mínimo 4).", "erro")
             return redirect(url_for("admin_usuario", uid=uid))
@@ -2929,11 +3094,11 @@ def admin_usuario(uid):
         elif perfil != u["perfil"] and not is_admin():
             gravar_permissoes(uid, PERM_PADRAO.get(perfil, []))
             detalhe_perm = "; permissões padrão do novo perfil"
-        novas_e = {int(i) for i in request.form.getlist("empresas") if i.isdigit()}
         antigas_e = {r[0] for r in db().execute("SELECT empresa_id FROM usuario_empresa WHERE usuario_id=?",
                                                 (uid,)).fetchall()}
+        novas_e = {int(i) for i in request.form.getlist("empresas") if i.isdigit()} if pode_atribuir() else antigas_e
         for e in novas_e - antigas_e:
-            db().execute("INSERT INTO usuario_empresa(usuario_id, empresa_id) VALUES(?,?)", (uid, e))
+            db().execute("INSERT OR IGNORE INTO usuario_empresa(usuario_id, empresa_id) VALUES(?,?)", (uid, e))
         for e in antigas_e - novas_e:
             db().execute("DELETE FROM usuario_empresa WHERE usuario_id=? AND empresa_id=?", (uid, e))
         log("Alterou usuário", detalhe=f"{nome}: perfil={PERFIS[perfil]}, ativo={'sim' if ativo else 'não'}, "
@@ -2997,7 +3162,7 @@ def admin_empresas():
                                     request.form.get("email", "").strip(), agora(),
                                     request.form.get("cidade", "").strip(),
                                     request.form.get("uf", "").strip().upper()[:2]))
-                for uid in request.form.getlist("responsaveis"):
+                for uid in (request.form.getlist("responsaveis") if pode_atribuir() else []):
                     if uid.isdigit():
                         db().execute("INSERT OR IGNORE INTO usuario_empresa VALUES(?,?)", (int(uid), cur.lastrowid))
                 mod = request.form.get("modelo_id", "1")
@@ -3039,9 +3204,9 @@ def admin_empresas():
                     n += db().execute("UPDATE empresas SET ativa=1 WHERE id=? AND ativa=0", (i,)).rowcount
                 elif op == "inativar":
                     n += db().execute("UPDATE empresas SET ativa=0 WHERE id=? AND ativa=1", (i,)).rowcount
-                elif op == "atribuir" and uid.isdigit():
+                elif op == "atribuir" and uid.isdigit() and pode_atribuir():
                     n += db().execute("INSERT OR IGNORE INTO usuario_empresa VALUES(?,?)", (int(uid), i)).rowcount
-                elif op == "desatribuir" and uid.isdigit():
+                elif op == "desatribuir" and uid.isdigit() and pode_atribuir():
                     n += db().execute("DELETE FROM usuario_empresa WHERE usuario_id=? AND empresa_id=?",
                                       (int(uid), i)).rowcount
                 elif op == "modelo" and request.form.get("modelo_lote", "").isdigit():
@@ -3115,7 +3280,8 @@ def importar_empresas(texto):
             eid = db().execute("INSERT INTO empresas(codigo, nome, cnpj, regime, anexos, exportacao, email, criado_em) "
                                "VALUES(?,?,?,?,?,?,?,?)",
                                (codigo, nome, cnpj, regime, anexos, exp or 0, email, agora())).lastrowid
-        for lg in [x.strip() for x in logins.replace("/", ",").replace("|", ",").split(",") if x.strip()]:
+        for lg in ([x.strip() for x in logins.replace("/", ",").replace("|", ",").split(",") if x.strip()]
+                   if pode_atribuir() else []):
             u = db().execute("SELECT id FROM usuarios WHERE login=?", (lg,)).fetchone()
             if u:
                 db().execute("INSERT OR IGNORE INTO usuario_empresa VALUES(?,?)", (u["id"], eid))
@@ -3161,11 +3327,11 @@ def admin_empresa(eid):
                              (eid, msg["id"], val.strip()))
             else:
                 db().execute("DELETE FROM empresa_mensagem WHERE empresa_id=? AND mensagem_id=?", (eid, msg["id"]))
-        novos = {int(i) for i in request.form.getlist("responsaveis") if i.isdigit()}
         antigos = {r[0] for r in db().execute("SELECT usuario_id FROM usuario_empresa WHERE empresa_id=?",
                                               (eid,)).fetchall()}
+        novos = {int(i) for i in request.form.getlist("responsaveis") if i.isdigit()} if pode_atribuir() else antigos
         for u in novos - antigos:
-            db().execute("INSERT INTO usuario_empresa VALUES(?,?)", (u, eid))
+            db().execute("INSERT OR IGNORE INTO usuario_empresa VALUES(?,?)", (u, eid))
         for u in antigos - novos:
             db().execute("DELETE FROM usuario_empresa WHERE usuario_id=? AND empresa_id=?", (u, eid))
         log("Alterou empresa", eid, detalhe=f"{nome}; anexos: {anexos.replace(',', ', ') or 'nenhum'}; "
@@ -3188,7 +3354,8 @@ def admin_empresa(eid):
                            obrigacoes=obrigacoes_lista(), obr_e=obrigacoes_da_empresa(eid),
                            obr_anexos={r[0]: r[1] for r in db().execute(
                                "SELECT obrigacao_id, anexos FROM empresa_obrigacao WHERE empresa_id=?", (eid,))},
-                           modelos=modelos_checklist(), modelo_e=modelo_da_empresa(eid, comp_atual()))
+                           modelos=modelos_para_empresa(modelo_da_empresa(eid, comp_atual())),
+                           modelo_e=modelo_da_empresa(eid, comp_atual()))
 
 
 @app.route("/admin/checklist", methods=["GET", "POST"])
@@ -3498,10 +3665,48 @@ def porta_em_uso(porta):
         return s.connect_ex(("127.0.0.1", porta)) == 0
 
 
+BACKUP_DIAS = 30
+_ultimo_backup = {"dia": None}
+
+
+def backup_diario():
+    """Uma cópia do banco por dia em backups_automaticos (guarda os últimos 30 dias). Não apaga nada do banco."""
+    hoje = date.today().isoformat()
+    if _ultimo_backup["dia"] == hoje:
+        return
+    if not os.path.exists(DB_PATH):
+        return
+    pasta = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "backups_automaticos")
+    destino = os.path.join(pasta, f"assecheck_{hoje}.db")
+    try:
+        os.makedirs(pasta, exist_ok=True)
+        if not os.path.exists(destino):
+            tmp = destino + ".tmp"
+            src = sqlite3.connect(DB_PATH)
+            dst = sqlite3.connect(tmp)
+            src.backup(dst)
+            dst.close()
+            src.close()
+            os.replace(tmp, destino)
+        antigos = sorted(f for f in os.listdir(pasta) if f.startswith("assecheck_") and f.endswith(".db"))
+        for f in antigos[:-BACKUP_DIAS]:
+            os.remove(os.path.join(pasta, f))
+        _ultimo_backup["dia"] = hoje
+    except Exception as ex:  # noqa: BLE001 - backup nunca derruba o sistema
+        print(f"Aviso: backup automático falhou: {ex}")
+
+
+@app.before_request
+def backup_do_dia():
+    if _ultimo_backup["dia"] != date.today().isoformat():
+        backup_diario()
+
+
 def main():
     from waitress import serve
     cfg = ler_config()
     porta = int(cfg.get("porta", 8080))
+    backup_diario()  # cópia do dia antes de qualquer atualização do banco
     init_db()
     print("=" * 64)
     print(f"  AsseCheck {VERSION} - Fiscalizador com checklist")

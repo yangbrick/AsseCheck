@@ -47,7 +47,7 @@
           <label class="op op-{{ k }}"><input type="radio" name="st_{{ it.id }}" value="{{ k }}" {{ 'checked' if st==k }} {{ 'disabled' if fechada }}> {{ v }}</label>
           {% endfor %}
         </td>
-        <td><input name="obs_{{ it.id }}" value="{{ m.obs if m and m.obs else '' }}" {{ 'disabled' if fechada }} class="obs" placeholder="{{ '' if fechada else 'salva ao sair do campo' }}"></td>
+        <td><input type="hidden" name="orig_{{ it.id }}" value="{{ st }}"><input type="hidden" name="origobs_{{ it.id }}" value="{{ m.obs if m and m.obs else '' }}"><input name="obs_{{ it.id }}" value="{{ m.obs if m and m.obs else '' }}" {{ 'disabled' if fechada }} class="obs" placeholder="{{ '' if fechada else 'salva ao sair do campo' }}"></td>
         <td class="ultima"><small>{% if m %}{{ m.usuario or '' }}<br>{{ m.atualizado_em|dt }}{% endif %}</small></td>
         {% if edita %}
         <td class="nowrap">

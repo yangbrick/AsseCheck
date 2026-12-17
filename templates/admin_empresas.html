@@ -26,8 +26,8 @@
     <strong>Em lote (<span id="n-sel">0</span> selecionada(s)):</strong>
     <select name="op" id="acao-lote">
       <option value="">Escolha a ação…</option>
-      <option value="atribuir">Atribuir responsável</option>
-      <option value="desatribuir">Remover responsável</option>
+      {% if pode_atribuir() %}<option value="atribuir">Atribuir responsável</option>
+      <option value="desatribuir">Remover responsável</option>{% endif %}
       <option value="regime">Alterar regime</option>
       <option value="modelo">Trocar modelo de checklist</option>
       <option value="inativar">Inativar</option>
@@ -80,9 +80,9 @@
         {% for a, nome in ANEXOS.items() %}<label class="check"><input type="checkbox" name="anexos" value="{{ a }}"> {{ nome }}</label>{% endfor %}
         <label class="check"><input type="checkbox" name="exportacao"> Tem receita de exportação</label>
       </fieldset>
-      <label>Responsáveis
+      {% if pode_atribuir() %}<label>Responsáveis
         <select name="responsaveis" multiple size="4">{% for u in usuarios %}<option value="{{ u.id }}">{{ u.nome }}</option>{% endfor %}</select>
-      </label>
+      </label>{% endif %}
       <button class="btn primario">Criar</button>
     </form>
   </section>

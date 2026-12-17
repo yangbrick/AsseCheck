@@ -48,7 +48,7 @@
   <thead><tr><th class="arrasta-col"></th><th>Empresa</th><th>CNPJ</th><th>Cidade</th><th>UF</th><th>Tempo</th><th>Fechamento</th><th>E-mail</th><th title="Cliente avisado no WhatsApp">Whats</th><th>Obs.</th></tr></thead>
   <tbody>
   {% for l in controle %}{% set t = l.t %}
-    <tr data-empresa="{{ t.empresa_id }}" data-controle="{{ url_for('controle', empresa_id=t.empresa_id) }}" class="st-{{ t.status }}">
+    <tr data-empresa="{{ t.empresa_id }}" data-controle="{{ url_for('controle', empresa_id=t.empresa_id) }}" data-href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}" class="st-{{ t.status }} linha-link" title="Clique para abrir a empresa">
       <td class="arrasta-col"><span class="alca" title="Arraste">⠿</span></td>
       <td><a href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}">{{ t.codigo ~ ' · ' if t.codigo }}{{ t.nome }}</a></td>
       <td class="nowrap"><small>{{ t.cnpj or '' }}</small></td>

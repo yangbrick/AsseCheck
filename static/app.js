@@ -59,7 +59,7 @@
             if (!j.ok) throw new Error(j.erro || 'Erro ao salvar');
             tr.className = 'item ' + (marcado ? marcado.value : 'pendente');
             var ult = tr.querySelector('td.ultima');
-            if (ult) ult.innerHTML = '<small>' + j.usuario + '<br>' + j.quando + '</small>';
+            if (ult) { ult.innerHTML = '<small></small>'; var sm = ult.firstChild; sm.appendChild(document.createTextNode(j.usuario || '')); sm.appendChild(document.createElement('br')); sm.appendChild(document.createTextNode(j.quando || '')); }
             var prog = document.getElementById('progresso');
             if (prog) prog.textContent = j.feitos + '/' + j.n_itens;
             if (aviso) { aviso.textContent = 'Salvo ✓'; aviso.className = 'salvando ok'; }
@@ -446,6 +446,10 @@ document.addEventListener('click', function (e) {
     if (e.target.hasAttribute('data-sem-email')) salva(tr, 'sem_email', '1', function () { location.reload(); });
   });
   tab.addEventListener('click', function (e) {
+    var tr = e.target.closest('tr[data-href]');
+    if (tr && !tab.classList.contains('modo-arrastar') && !e.target.closest('input,button,a,label,select,textarea')) {
+      location.href = tr.dataset.href; return;
+    }
     var b = e.target.closest('button[data-sem-email]');
     if (b) salva(b.closest('tr'), 'sem_email', '0', function () { location.reload(); });
   });

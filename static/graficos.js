@@ -1,4 +1,4 @@
-// AsseCheck 1.10: gráficos que abrem ao clicar nos cartões do início (SVG puro, sem bibliotecas)
+// AsseCheck 1.11: gráficos que abrem ao clicar nos cartões do início (SVG puro, sem bibliotecas)
 (function () {
   var fonte = document.getElementById('dados-graficos');
   if (!fonte) return;
@@ -39,6 +39,16 @@
     var dicaTxt = '<b>Checklist</b><br>' + feitos + ' de ' + total + ' itens feitos · ' + pct(r.pct_checklist) + '%' +
       '<br>' + r.concluidas + ' de ' + r.total + ' empresa' + (r.total === 1 ? '' : 's') + ' concluída' + (r.total === 1 ? '' : 's');
     var svg = '<svg viewBox="0 0 140 140" class="rosca"><circle cx="70" cy="70" r="' + raio + '" class="rosca-fundo" data-dica="' + esc(dicaTxt) + '"/>';
+    if (comp <= 0 && r.total) {  // nada marcado ainda: mostra a divisão das empresas por status
+      var ac = 0;
+      [['concluida', r.concluidas], ['andamento', r.andamento], ['pendente', r.nao_iniciadas]].forEach(function (p) {
+        if (!p[1]) return;
+        var c = p[1] / r.total * circ;
+        svg += '<circle cx="70" cy="70" r="' + raio + '" class="rosca-parte" stroke="' + CORES[p[0]] + '" stroke-dasharray="0 ' + circ +
+          '" data-final="' + c + ' ' + (circ - c) + '" stroke-dashoffset="' + (-ac) + '" data-dica="' + esc('<b>' + NOMES[p[0]] + '</b><br>' + p[1] + ' de ' + r.total + ' empresas') + '"/>';
+        ac += c;
+      });
+    }
     if (comp > 0) svg += '<circle cx="70" cy="70" r="' + raio + '" class="rosca-parte" stroke="' + (frac >= 1 ? CORES.concluida : '#2f80c9') + '" ' +
       'stroke-dasharray="0 ' + circ + '" data-final="' + comp + ' ' + (circ - comp) + '" data-dica="' + esc(dicaTxt) + '"/>';
     svg += '<text x="70" y="66" class="rosca-num">' + pct(r.pct_checklist) + '%</text>' +
@@ -91,8 +101,9 @@
       var p = t.itens ? Math.round(t.feitos * 100 / t.itens) : 0;
       var dicaTxt = '<b>' + esc(t.nome) + '</b><br>' + NOMES[t.status] .replace(/s$/, '').replace('Não iniciada', 'Não iniciada') +
         ' · checklist ' + t.feitos + '/' + t.itens + ' (' + p + '%)' + (t.seg ? '<br>Tempo: ' + t.tempo : '');
-      if (metrica === 'tempo') return { nome: t.nome, valor: t.seg, texto: t.tempo, dica: dicaTxt, cor: '#5b6fd6' };
-      return { nome: t.nome, valor: p, texto: t.feitos + '/' + t.itens + ' itens', dica: dicaTxt, cor: CORES[t.status] };
+      var href = t.id ? '/empresa/' + t.id : '';
+      if (metrica === 'tempo') return { nome: t.nome, valor: t.seg, texto: t.tempo, dica: dicaTxt, cor: '#5b6fd6', href: href };
+      return { nome: t.nome, valor: p, texto: t.feitos + '/' + t.itens + ' itens', dica: dicaTxt, cor: CORES[t.status], href: href };
     }).slice(0, 40);
   }
 
@@ -106,7 +117,7 @@
         barras(lin, metrica === 'pendentes' || metrica === 'concluidas' ? 100 : 0) + '</div>';
     } else {
       h += '<div class="bloco-barras"><p class="rot-ed">' + (metrica === 'tempo' ? 'Tempo por empresa' : 'Checklist de cada empresa') +
-        ' <small>(passe o mouse para detalhes)</small></p>' + barras(linhasMinhas(metrica), metrica === 'tempo' ? 0 : 100) + '</div>';
+        ' <small>(passe o mouse para detalhes, clique para abrir a empresa)</small></p>' + barras(linhasMinhas(metrica), metrica === 'tempo' ? 0 : 100) + '</div>';
     }
     return h + '</div>';
   }
@@ -161,7 +172,9 @@
     grupo.addEventListener('click', function (e) {
       var card = e.target.closest('.card');
       if (!card) return;
-      var m = card.dataset.metrica;
+      var m = card.dataset.metrica, agora = Date.now();
+      if (agora - (painel._ultimo || 0) < 450) return;  // clique duplo não abre e fecha na hora
+      painel._ultimo = agora;
       if (!painel.hidden && painel.dataset.metrica === m) return fecha(painel);
       if (!painel.hidden) return fecha(painel, function () { abre(painel, m, card); });
       abre(painel, m, card);

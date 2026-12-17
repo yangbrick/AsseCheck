@@ -25,6 +25,10 @@ As competências anteriores não mudam. Desmarcar "Ativo" remove o item dali em 
 Empresas que tiverem editado ou removido um item continuam com a versão delas.<br>
 <b>Imposto no e-mail:</b> quando o item for marcado como Feito, a linha condicional com esse nome (ex.: DIFAL) já vem marcada ao gerar o e-mail.
 <b>Link:</b> endereço de um site (abre numa aba nova) ou de uma pasta do PC (copia o caminho para colar no Explorador).</p>
+{% if modelo.id != 1 and not uso.get(modelo.id, 0) %}
+<p class="aviso erro">Nenhuma empresa usa o modelo <b>{{ modelo.nome }}</b> em {{ comp|comp }}: os itens dele não aparecem em nenhum checklist.
+  Escolha o modelo no cadastro da empresa (Cadastros &gt; Empresas &gt; empresa &gt; Modelo de checklist) ou em lote na lista de empresas.</p>
+{% endif %}
 <h2>Itens de {{ modelo.nome }}</h2>
 <form method="post">
   <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="modelo" value="{{ modelo.id }}">
