@@ -189,7 +189,38 @@
       document.execCommand(c, false, v === undefined ? null : v);
       guarda();
     }
-    function insere(html) { volta(); document.execCommand('insertHTML', false, html); guarda(); }
+    function insere(html) { volta(); document.execCommand('insertHTML', false, html); guarda(); mostraVarsEnvio(); }
+    // v1.13.1: {cumprimento}, {data_envio} e {hora_envio} aparecem já trocados (destacados) no editor;
+    // no texto salvo continuam como variável e são trocados de novo na hora do envio.
+    function valorEnvio(n) {
+      var d = new Date(), h = d.getHours(), z = function (x) { return (x < 10 ? '0' : '') + x; };
+      if (n === 'cumprimento') return h >= 5 && h < 12 ? 'Bom dia' : (h >= 12 && h < 18 ? 'Boa tarde' : 'Boa noite');
+      if (n === 'data_envio') return z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear();
+      return z(h) + ':' + z(d.getMinutes());
+    }
+    function mostraVarsEnvio() {
+      var re = /\{(cumprimento|data_envio|hora_envio)\}/i, w = document.createTreeWalker(area, NodeFilter.SHOW_TEXT), nos = [], n;
+      while ((n = w.nextNode())) if (re.test(n.nodeValue) && !(n.parentNode.classList && n.parentNode.classList.contains('var-envio'))) nos.push(n);
+      nos.forEach(function (t) {
+        var partes = t.nodeValue.split(/(\{(?:cumprimento|data_envio|hora_envio)\})/i), frag = document.createDocumentFragment();
+        partes.forEach(function (p) {
+          var m = /^\{(cumprimento|data_envio|hora_envio)\}$/i.exec(p);
+          if (!m) { if (p) frag.appendChild(document.createTextNode(p)); return; }
+          var s = document.createElement('span');
+          s.className = 'var-envio'; s.contentEditable = 'false'; s.dataset.var = m[1].toLowerCase();
+          s.title = 'Variável {' + m[1].toLowerCase() + '}: é trocada de novo na hora do envio';
+          s.textContent = valorEnvio(m[1].toLowerCase());
+          frag.appendChild(s);
+        });
+        t.parentNode.replaceChild(frag, t);
+      });
+    }
+    function htmlParaSalvar() {
+      var c = area.cloneNode(true);
+      c.querySelectorAll('.var-envio').forEach(function (s) { s.replaceWith('{' + s.dataset.var + '}'); });
+      return c.innerHTML;
+    }
+    mostraVarsEnvio();
     area.addEventListener('focus', function () { document.execCommand('defaultParagraphSeparator', false, 'div'); });
     area.addEventListener('keyup', guarda); area.addEventListener('mouseup', guarda); area.addEventListener('input', guarda);
     ed.querySelectorAll('.ed-barra button[data-cmd]').forEach(function (b) {
@@ -214,7 +245,7 @@
       if (t) insere(t.innerHTML);
       if (f && op) {
         if (op.dataset.assunto && f.assunto) f.assunto.value = op.dataset.assunto;
-        ['cc', 'cco'].forEach(function (k) {
+        ['para', 'cc', 'cco'].forEach(function (k) {
           if (!op.dataset[k] || !f[k]) return;
           var atuais = f[k].value.split(/[;,\s]+/).filter(Boolean);
           op.dataset[k].split(/[;,\s]+/).filter(Boolean).forEach(function (e) {
@@ -397,7 +428,7 @@
       });
     });
     var form = ed.closest('form');
-    if (form) form.addEventListener('submit', function () { campo.value = area.innerHTML; });
+    if (form) form.addEventListener('submit', function () { campo.value = htmlParaSalvar(); });
   });
 })();
 
@@ -538,30 +569,50 @@ window.icone = function (n) {
     d.showModal();
   }
   document.querySelectorAll('.campo-cond').forEach(function (box) {
-    var inp = box.querySelector('input'), pos = 0;
-    ['keyup', 'mouseup', 'focus', 'select'].forEach(function (ev) {
-      inp.addEventListener(ev, function () { pos = inp.selectionStart || 0; });
+    var inp = box.querySelector('input'), sel = [0, 0];
+    // guarda a seleção/cursor sempre que muda (o clique no botão não pode perdê-la)
+    ['keyup', 'mouseup', 'select', 'input'].forEach(function (ev) {
+      inp.addEventListener(ev, function () { sel = [inp.selectionStart || 0, inp.selectionEnd || 0]; });
     });
-    function enderecoNoCursor() {
-      var re = /([^\s;,\[\]]+)(\s*\[([^\]]*)\])?/g, m;
+    document.addEventListener('selectionchange', function () {
+      if (document.activeElement === inp) sel = [inp.selectionStart || 0, inp.selectionEnd || 0];
+    });
+    // endereços tocados pelo cursor ou pela seleção (aceita selecionar com espaço/; antes ou depois, e vários)
+    function enderecosMarcados() {
+      var re = /([^\s;,\[\]]+)(\s*\[([^\]]*)\])?/g, m, out = [], ini = sel[0], fim = sel[1];
       while ((m = re.exec(inp.value))) {
-        if (pos >= m.index && pos <= m.index + m[0].length) return m;
+        var a = m.index, b = m.index + m[0].length;
+        var toca = ini === fim ? (ini >= a && ini <= b) : (a < fim && b > ini);
+        if (toca && m[1].indexOf('@') > 0) out.push({ ini: a, fim: b, email: m[1], cond: m[3] || '' });
       }
-      return null;
+      if (!out.length && ini === fim) {  // cursor no espaço entre dois endereços: pega o seguinte
+        re.lastIndex = 0;
+        while ((m = re.exec(inp.value))) {
+          if (m.index >= ini && m[1].indexOf('@') > 0) { out.push({ ini: m.index, fim: m.index + m[0].length, email: m[1], cond: m[3] || '' }); break; }
+        }
+      }
+      return out;
     }
-    function troca(m, novo) {
-      inp.value = inp.value.slice(0, m.index) + novo + inp.value.slice(m.index + m[0].length);
-      inp.focus(); inp.setSelectionRange(m.index + novo.length, m.index + novo.length); pos = m.index + novo.length;
+    function aplica(lista, fn) {  // do fim para o começo, para as posições não mudarem
+      var v = inp.value;
+      lista.slice().reverse().forEach(function (x) { v = v.slice(0, x.ini) + fn(x) + v.slice(x.fim); });
+      inp.value = v; inp.focus();
+      sel = [v.length, v.length];
     }
     box.querySelectorAll('button[data-cc]').forEach(function (b) {
       b.addEventListener('mousedown', function (e) { e.preventDefault(); });
       b.addEventListener('click', function () {
-        var m = enderecoNoCursor();
-        if (!m || m[1].indexOf('@') < 0) { alert('Clique dentro do endereço de e-mail primeiro (ex.: no meio de carlos@empresa.com).'); return; }
-        if (b.dataset.cc === 'remover') { troca(m, m[1]); return; }
-        var lista = [];
-        try { lista = JSON.parse(box.dataset.obrigacoes || '[]'); } catch (e) { lista = []; }
-        escolheImposto(lista, m[3] || '', function (nome) { troca(m, m[1] + ' [' + nome + ']'); });
+        var lista = enderecosMarcados();
+        if (!lista.length) {
+          alert('Selecione com o mouse (ou clique dentro de) o endereço de e-mail, ex.: carlos@empresa.com, e clique de novo.');
+          return;
+        }
+        if (b.dataset.cc === 'remover') { aplica(lista, function (x) { return x.email; }); return; }
+        var impostos = [];
+        try { impostos = JSON.parse(box.dataset.obrigacoes || '[]'); } catch (e) { impostos = []; }
+        escolheImposto(impostos, lista[0].cond, function (nome) {
+          aplica(lista, function (x) { return x.email + ' [' + nome + ']'; });
+        });
       });
     });
   });
@@ -620,4 +671,92 @@ window.icone = function (n) {
   consulta();
   setInterval(consulta, 15000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) consulta(); });
+})();
+
+// v1.14: janela "Servidor de envio" (abrir, fechar e testar a conexão sem salvar)
+(function () {
+  document.querySelectorAll('[data-abre]').forEach(function (b) {
+    b.addEventListener('click', function () { var d = document.getElementById(b.dataset.abre); if (d) d.showModal(); });
+  });
+  document.querySelectorAll('dialog [data-fecha]').forEach(function (b) {
+    b.addEventListener('click', function () { b.closest('dialog').close(); });
+  });
+  document.querySelectorAll('[data-testar]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var f = b.closest('form'), out = f.querySelector('.resultado-teste'), fd = new FormData(f);
+      fd.set('acao', 'testar');
+      out.hidden = false; out.className = 'resultado-teste'; out.textContent = 'Testando…';
+      b.disabled = true;
+      fetch(b.dataset.testar, { method: 'POST', body: fd, credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { out.textContent = j.msg; out.className = 'resultado-teste ' + (j.ok ? 'guia-ok' : 'guia-erro'); })
+        .catch(function () { out.textContent = 'Não foi possível testar agora.'; out.className = 'resultado-teste guia-erro'; })
+        .then(function () { b.disabled = false; });
+    });
+  });
+})();
+
+// v1.14: e-mails já usados na empresa aparecem ao clicar no "Para"
+(function () {
+  document.querySelectorAll('input[data-sugestoes]').forEach(function (inp) {
+    var lista = [];
+    try { lista = JSON.parse(inp.dataset.sugestoes || '[]'); } catch (e) { lista = []; }
+    if (!lista.length) return;
+    var box = document.createElement('div');
+    box.className = 'sugestoes'; box.hidden = true;
+    inp.insertAdjacentElement('afterend', box);
+    function atuais() { return inp.value.split(/[;,\s]+/).filter(Boolean).map(function (s) { return s.toLowerCase(); }); }
+    function mostra() {
+      var a = atuais();
+      box.innerHTML = '';
+      lista.forEach(function (e) {
+        if (a.indexOf(e.toLowerCase()) >= 0) return;
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'chip'; b.textContent = e;
+        b.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+        b.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          var v = inp.value.replace(/[;,\s]+$/, '');
+          inp.value = v ? v + '; ' + e : e;
+          inp.focus(); mostra();
+        });
+        box.appendChild(b);
+      });
+      if (!box.children.length) { box.hidden = true; return; }
+      var t = document.createElement('small');
+      t.textContent = 'Já usados nesta empresa:';
+      box.insertBefore(t, box.firstChild);
+      box.hidden = false;
+    }
+    inp.addEventListener('focus', mostra);
+    inp.addEventListener('click', mostra);
+    inp.addEventListener('input', mostra);
+    inp.addEventListener('blur', function () { setTimeout(function () { if (document.activeElement !== inp) box.hidden = true; }, 150); });
+  });
+})();
+
+// v1.14: ao enviar, confirma se falta assunto, texto ou assinatura (sem destinatário não envia)
+(function () {
+  var f = document.getElementById('form-email');
+  if (!f) return;
+  var b = f.querySelector('button[name=acao][value=enviar]');
+  if (!b) return;
+  b.addEventListener('click', function (ev) {
+    if (!f.para.value.trim()) {
+      ev.preventDefault();
+      alert('Informe o destinatário (Para) antes de enviar.');
+      f.para.focus();
+      return;
+    }
+    var falta = [], area = f.querySelector('.ed-area');
+    if (!f.assunto.value.trim()) falta.push('assunto');
+    if (area) {
+      var c = area.cloneNode(true), temAss = !!c.querySelector('.assinatura');
+      c.querySelectorAll('.assinatura').forEach(function (x) { x.remove(); });
+      if (!c.textContent.replace(/\u00a0/g, ' ').trim() && !c.querySelector('img')) falta.push('texto da mensagem');
+      if (!temAss) falta.push('assinatura');
+    }
+    var txt = falta.length ? 'Este e-mail está sem: ' + falta.join(', ') + '.\n\nEnviar mesmo assim?' : 'Enviar este e-mail agora?';
+    if (!confirm(txt)) ev.preventDefault();
+  });
 })();

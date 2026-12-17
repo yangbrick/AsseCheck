@@ -12,6 +12,7 @@
   <div class="form-linha"><label style="flex:1">Cidade <small>(opcional)</small><input name="cidade" value="{{ e.cidade or '' }}"></label>
     <label>UF<input name="uf" value="{{ e.uf or '' }}" size="2" maxlength="2"></label></div>
   <label>E-mail da empresa <small>(opcional; vários separados por ;)</small><input name="email" value="{{ e.email or '' }}" placeholder="contato@empresa.com.br"></label>
+<p class="dica"><small>O próximo rascunho vem com: <b>{{ para_proximo or '(vazio)' }}</b>. Depois de cada envio passa a vir o "Para" usado; se a pessoa trocar o endereço sugerido por outro, o próximo vem vazio. Trocar o e-mail acima faz voltar a vir ele.</small></p>
   <label class="check"><input type="checkbox" name="sem_email" value="1" {{ 'checked' if e.sem_email }}> Sem e-mail para esta empresa <small>(não cobra o envio de e-mail no início)</small></label>
   <label>Pasta da empresa <small>(opcional; usada como {pasta} no caminho dos anexos)</small><input name="pasta" value="{{ e.pasta or '' }}" placeholder="C:\Clientes\Empresa X"></label>
   <label>Modelo de checklist <small>(a troca vale a partir de {{ comp|comp }}; competências anteriores não mudam)</small>
@@ -51,6 +52,15 @@
     <br><small>Só o Administrador ou o Supervisor com a permissão de atribuir define os responsáveis.</small>{% endif %}
   </fieldset>
   <button class="btn primario">Salvar</button>
+</form>
+<form method="post" class="form-col estreito">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="acao" value="destinatarios">
+  <fieldset><legend>E-mails já usados no "Para"</legend>
+    {% for d in destinatarios %}<label class="check"><input type="checkbox" name="excluir" value="{{ d.email }}"> {{ d.email }} <small>· último envio {{ d.usado_em|dt }}</small></label>
+    {% else %}<p class="vazio">Nenhum ainda. Ficam guardados aqui quando um e-mail é enviado, e aparecem como sugestão ao clicar no "Para" do rascunho.</p>{% endfor %}
+    {% if destinatarios %}<p><small>Marque os que não servem mais e clique em Excluir. Eles saem das sugestões e do próximo rascunho.</small></p>
+    <button class="btn btn-perigo" onclick="return confirm('Excluir os e-mails marcados da lista desta empresa?')">Excluir marcados</button>{% endif %}
+  </fieldset>
 </form>
 <datalist id="regimes"><option>Simples Nacional</option><option>Lucro Presumido</option><option>Lucro Real</option><option>MEI</option><option>Imune/Isenta</option></datalist>
 {% endblock %}

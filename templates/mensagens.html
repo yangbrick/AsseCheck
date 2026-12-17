@@ -8,6 +8,7 @@
       <label>Ordem<input name="ordem" value="{{ msg.ordem if msg else '' }}" size="4"></label>
     </div>
     <label class="bloco">Assunto <small>(opcional; ao inserir a mensagem, troca o assunto do e-mail)</small><input name="assunto" value="{{ (msg.assunto or '') if msg else '' }}" placeholder="Ex.: {empresa} - Guia DIFAL {competencia}"></label>
+    <label class="bloco">Para <small>(opcional; ao inserir a mensagem, estes endereços entram no Para do e-mail, como no Cc)</small><input name="para" value="{{ (msg.para or '') if msg else '' }}" placeholder="opcional" autocomplete="off"></label>
     <div class="form-linha">
       <div class="campo-cond" data-obrigacoes="{{ nomes_obrigacoes()|tojson|forceescape }}">
     <div class="rot-cond"><span>Cc</span>
@@ -29,7 +30,43 @@
     <label class="check"><input type="checkbox" name="auto_anexo" value="1" {{ 'checked' if msg and msg.auto_anexo }}> Incluir sozinha quando encontrar o anexo dela (ex.: achou a guia DIFAL {{ ic('seta') }} entra o texto do DIFAL)</label>
 {% endmacro %}
 {% block content %}
-<h1>Mensagens prontas e assinatura</h1>
+<div class="titulo-acoes"><h1>Mensagens prontas e assinatura</h1>
+  <button type="button" class="btn" data-abre="dlg-servidor">{{ ic('envelope') }} Servidor de envio</button></div>
+<p><small>{% if conta_propria %}Você envia pela sua conta: <b>{{ g.user.email_remetente }}</b>.{% else %}Você envia pela conta do escritório{{ ': ' ~ conta_escritorio if conta_escritorio }}. Para enviar pela sua, clique em "Servidor de envio".{% endif %}</small></p>
+
+<dialog id="dlg-servidor" class="janela">
+  <form method="post" action="{{ url_for('servidor_envio') }}" class="form-email" autocomplete="off">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}">
+    <h2>Meu servidor de envio (SMTP)</h2>
+    <p><small>Em branco, você envia pela conta do escritório. A senha fica guardada no banco do AsseCheck e não aparece de novo.</small></p>
+    <div class="form-linha">
+      <label style="flex:2">Servidor<input name="smtp_host" value="{{ g.user.smtp_host or '' }}" placeholder="smtp.gmail.com"></label>
+      <label>Porta<input name="smtp_porta" value="{{ g.user.smtp_porta or '' }}" size="5" placeholder="587"></label>
+      <label>Segurança<select name="smtp_seguranca">
+        {% set seg = g.user.smtp_seguranca or 'starttls' %}
+        <option value="starttls" {{ 'selected' if seg=='starttls' }}>STARTTLS (porta 587)</option>
+        <option value="ssl" {{ 'selected' if seg=='ssl' }}>SSL (porta 465)</option>
+        <option value="nenhuma" {{ 'selected' if seg=='nenhuma' }}>Nenhuma</option>
+      </select></label>
+    </div>
+    <div class="form-linha">
+      <label>Usuário<input name="smtp_usuario" value="{{ g.user.smtp_usuario or '' }}" autocomplete="off"></label>
+      <label>Senha<input name="smtp_senha" type="password" placeholder="{{ 'guardada (vazio = manter)' if g.user.smtp_senha else '' }}" autocomplete="new-password"></label>
+    </div>
+    <div class="form-linha">
+      <label>E-mail do remetente<input name="email_remetente" value="{{ g.user.email_remetente or '' }}" placeholder="voce@assebel.com.br"></label>
+      <label>Nome do remetente<input name="email_nome" value="{{ g.user.email_nome or '' }}" placeholder="{{ g.user.nome }}"></label>
+    </div>
+    <p><small>No Gmail e no Outlook/Microsoft 365 normalmente é preciso criar uma "senha de app".</small></p>
+    <p class="resultado-teste" hidden></p>
+    <div class="acoes">
+      <button type="button" class="btn" data-testar="{{ url_for('servidor_envio') }}">Testar conexão</button>
+      <button class="btn primario" name="acao" value="salvar">Salvar</button>
+      {% if conta_propria %}<button class="btn btn-perigo" name="acao" value="limpar" formnovalidate onclick="return confirm('Apagar a sua conta de envio e voltar a enviar pela conta do escritório?')">Usar a do escritório</button>{% endif %}
+      <button type="button" class="btn" data-fecha>Fechar</button>
+    </div>
+  </form>
+</dialog>
 
 <h2>Minha assinatura</h2>
 <form method="post" class="form-email">

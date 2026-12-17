@@ -1,6 +1,30 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.14 - 17/12/2026
+------------------------
+- Conta de e-mail de cada pessoa: em Minhas mensagens, botão "Servidor de
+  envio" abre uma janela com servidor, porta, usuário, senha e remetente,
+  "Testar conexão" (testa sem salvar) e "Salvar". Fica guardado; a senha não
+  aparece de novo. Quem deixar em branco envia pela conta do escritório.
+  O rascunho mostra por qual conta o e-mail vai sair.
+- Mensagens prontas têm o campo "Para": ao inserir a mensagem, os endereços
+  dela entram no Para do e-mail, como já acontece com o Cc.
+- Destinatário lembrado por empresa: ao enviar, o "Para" fica salvo e o
+  próximo rascunho da empresa já vem com ele. Se você tirar o endereço
+  sugerido e digitar outro, o próximo vem vazio. Clicando no Para aparecem
+  os e-mails já usados naquela empresa para escolher.
+- No cadastro da empresa: lista "E-mails já usados no Para" para excluir os
+  que não servem mais, e aviso de qual endereço o próximo rascunho vai trazer.
+  Trocar o e-mail do cadastro faz o próximo rascunho voltar a vir com ele.
+- Ao enviar sem assunto, sem texto ou sem assinatura, o AsseCheck pergunta
+  se quer enviar mesmo assim. Sem destinatário (Para) não envia.
+- Correção: o botão "Tornar condicional" do Cc/Cco agora funciona
+  selecionando o endereço com o mouse (antes só clicando dentro dele) e
+  aceita vários endereços de uma vez. Campos Cc e Cco mais largos.
+- {cumprimento}, {data_envio} e {hora_envio} aparecem já trocados e
+  destacados em azul no editor (ex.: "Boa tarde"); continuam sendo
+  recalculados na hora do envio.
 Versão 1.13 - 17/12/2026
 ------------------------
 - Vencimento lido das guias em PDF: ao gerar o rascunho, o AsseCheck abre cada

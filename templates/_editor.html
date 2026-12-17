@@ -58,13 +58,13 @@
     {% if mensagens %}
     <select class="ed-msg" title="Insere o texto no ponto onde está o cursor">
       <option value="">+ Mensagem pronta…</option>
-      {% for msg in mensagens %}<option value="{{ msg.id }}" data-assunto="{{ msg.assunto or '' }}" data-cc="{{ msg.cc or '' }}" data-cco="{{ msg.cco or '' }}" data-anexos="{{ '1' if msg.tem_anexos }}">{{ msg.titulo }}</option>{% endfor %}
+      {% for msg in mensagens %}<option value="{{ msg.id }}" data-assunto="{{ msg.assunto or '' }}" data-para="{{ msg.para or '' }}" data-cc="{{ msg.cc or '' }}" data-cco="{{ msg.cco or '' }}" data-anexos="{{ '1' if msg.tem_anexos }}">{{ msg.titulo }}</option>{% endfor %}
     </select>
     {% for msg in mensagens %}<template id="msg-{{ msg.id }}">{{ msg.corpo|safe }}</template>{% endfor %}
     {% endif %}
     {% if assinatura %}
     <button type="button" class="ed-assinatura">+ Assinatura</button>
-    <template class="tpl-assinatura">{{ assinatura|safe }}</template>
+    <template class="tpl-assinatura"><div class="assinatura">{{ assinatura|safe }}</div></template>
     {% endif %}
   </div>
   <div class="ed-area {{ 'com-cond' if condicional }}" contenteditable="true" style="min-height: {{ altura }}px">{{ conteudo|safe }}</div>

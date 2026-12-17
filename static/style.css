@@ -354,3 +354,10 @@ form.comp .passo:hover { background: rgba(255,255,255,.3); }
   background: #1f4e79; color: #fff; padding: 10px 12px; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: 13px; }
 .toast .fechar { background: none; border: 0; color: #fff; cursor: pointer; }
 .toast .btn.mini { background: #fff; color: #1f4e79; }
+.form-linha > .campo-cond { flex: 1 1 100%; }
+.var-envio { background: #e8f0fe; color: #1f4e79; border: 1px dashed #8fb3e0; border-radius: 4px; padding: 0 3px; cursor: default; }
+.titulo-acoes { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.resultado-teste { padding: 6px 10px; border-radius: 6px; }
+.sugestoes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; padding: 8px; background: #fff; border: 1px solid #d5dde8; border-radius: 8px; box-shadow: 0 6px 18px rgba(15, 35, 60, .12); }
+.sugestoes small { width: 100%; color: var(--cinza); }
+.dica { margin: 2px 0 6px; color: var(--cinza); }

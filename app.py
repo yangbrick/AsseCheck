@@ -37,7 +37,7 @@ import unicodedata
 import simples
 import guias as guias_mod
 
-VERSION = "1.13"
+VERSION = "1.14"
 
 
 # --------------------------------------------------------------------------
@@ -335,6 +335,15 @@ def init_db():
         con.execute("INSERT INTO config(chave, valor) VALUES('tempo_v110', ?)", (agora(),))
     add_cols("email_mensagens", ["assunto TEXT", "cc TEXT", "cco TEXT", "anexos TEXT",
                                  "condicional INTEGER NOT NULL DEFAULT 0", "auto_anexo INTEGER NOT NULL DEFAULT 0"])
+    # v1.14: Para nas mensagens prontas, conta de envio de cada usuário e destinatários lembrados por empresa
+    add_cols("email_mensagens", ["para TEXT"])
+    add_cols("usuarios", ["smtp_host TEXT", "smtp_porta TEXT", "smtp_seguranca TEXT", "smtp_usuario TEXT",
+                          "smtp_senha TEXT", "email_remetente TEXT", "email_nome TEXT"])
+    add_cols("empresas", ["para_sugerido TEXT"])
+    add_cols("emails", ["para_sugerido TEXT"])
+    con.execute("CREATE TABLE IF NOT EXISTS empresa_destinatarios("
+                "empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE, "
+                "email TEXT NOT NULL COLLATE NOCASE, usado_em TEXT, UNIQUE(empresa_id, email))")
     if not con.execute("SELECT 1 FROM config WHERE chave='permissoes_v16'").fetchone():
         # supervisores já existentes recebem as permissões novas da v1.6
         for (uid,) in con.execute("SELECT id FROM usuarios WHERE perfil='supervisor'").fetchall():
@@ -2114,6 +2123,27 @@ def cfg_email():
     return {k: get_config(k, EMAIL_PADRAO.get(k, "")) for k in EMAIL_CFG}
 
 
+SMTP_USUARIO = ["smtp_host", "smtp_porta", "smtp_seguranca", "smtp_usuario", "smtp_senha", "email_remetente",
+                "email_nome"]
+
+
+def tem_conta_propria(u):
+    return u is not None and bool((u["smtp_host"] or "").strip()) and bool((u["email_remetente"] or "").strip())
+
+
+def cfg_envio(u=None):
+    """Conta que envia (v1.14): a do usuário, se ele preencheu em Minhas mensagens; senão, a do escritório."""
+    cfg = cfg_email()
+    u = u if u is not None else g.get("user")
+    if tem_conta_propria(u):
+        for k in SMTP_USUARIO:
+            cfg[k] = u[k] or ""
+        cfg["smtp_porta"] = cfg["smtp_porta"] or ""
+        cfg["smtp_seguranca"] = cfg["smtp_seguranca"] or "starttls"
+        cfg["email_nome"] = cfg["email_nome"] or u["nome"]
+    return cfg
+
+
 TAGS_OK = {"p", "br", "b", "strong", "i", "em", "u", "s", "strike", "span", "div", "font", "a", "ul", "ol", "li",
            "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tfoot", "tr", "td", "th",
            "hr", "img", "sub", "sup", "pre", "code", "small", "big", "center", "col", "colgroup", "caption"}
@@ -2554,6 +2584,8 @@ def novo_rascunho(t, emp, marcadas=None, extras=None):
     g.anexos_faltando = []
     anexos, _ = procura_anexos(emp, t["competencia"])
     cc, cco = filtra_cond(cfg["email_cc"], chaves), filtra_cond(cfg["email_cco"], chaves)
+    sugerido = para_sugerido(emp)
+    para = sugerido
     partes_html, usadas = "", []
     for msg in mensagens_visiveis(condicional=True):
         if chave_cond(msg["titulo"]) not in chaves:
@@ -2561,6 +2593,7 @@ def novo_rascunho(t, emp, marcadas=None, extras=None):
         arqs, _ = acha_arquivos(modelos_mensagem(emp, msg), emp, t["competencia"], f"mensagem: {msg['titulo']}")
         partes_html += f'<div class="parte" data-parte="{msg["id"]}">{msg["corpo"] or ""}</div>'
         cc, cco = junta_enderecos(cc, filtra_cond(msg["cc"], chaves)), junta_enderecos(cco, filtra_cond(msg["cco"], chaves))
+        para = junta_enderecos(para, filtra_cond(msg["para"], chaves))
         anexos += [a for a in arqs if a["caminho"] not in [x["caminho"] for x in anexos]]
         usadas.append(msg["titulo"])
     anexos += [a for a in anexos_obrigacoes(emp, t["competencia"], chaves)
@@ -2593,15 +2626,41 @@ def novo_rascunho(t, emp, marcadas=None, extras=None):
     g.anexos_faltando = None
     eid = db().execute(
         "INSERT INTO emails(tarefa_id, empresa_id, competencia, para, cc, cco, assunto, corpo, anexos, status, "
-        "criado_em, criado_por, atualizado_em, atualizado_por, avisos) VALUES(?,?,?,?,?,?,?,?,?, 'rascunho', ?,?,?,?,?)",
-        (t["id"], emp["id"], t["competencia"], emp["email"] or "", cc, cco, assunto, limpa_html(corpo),
+        "criado_em, criado_por, atualizado_em, atualizado_por, avisos, para_sugerido) "
+        "VALUES(?,?,?,?,?,?,?,?,?, 'rascunho', ?,?,?,?,?,?)",
+        (t["id"], emp["id"], t["competencia"], para, cc, cco, assunto, limpa_html(corpo),
          json.dumps(anexos, ensure_ascii=False), agora(), g.user["id"], agora(), g.user["id"],
-         json.dumps(faltando, ensure_ascii=False))).lastrowid
+         json.dumps(faltando, ensure_ascii=False), sugerido)).lastrowid
     log("Gerou rascunho de e-mail", emp["id"], t["competencia"],
         f"{len(anexos)} anexo(s); teve: {', '.join(marcadas_chave) or 'nenhuma condição'}"
         + (f"; não encontrado: {'; '.join(f['caminho'] for f in faltando)}" if faltando else "")
-        + ("" if emp["email"] else "; empresa sem e-mail cadastrado"))
+        + ("" if para else "; sem destinatário"))
     return eid
+
+
+def para_sugerido(emp):
+    """Destinatário que o próximo rascunho traz: o último usado (v1.14) ou, se nunca enviou, o e-mail do cadastro."""
+    return (emp["email"] or "") if emp["para_sugerido"] is None else emp["para_sugerido"]
+
+
+def lembra_destinatarios(emp, dest, sugerido):
+    """Depois do envio: guarda os endereços do Para na empresa e define o que vem no próximo rascunho.
+    Se a pessoa tirou o endereço sugerido e digitou outro, o próximo vem vazio (muda a cada vez)."""
+    for e_ in dest:
+        db().execute("INSERT INTO empresa_destinatarios(empresa_id, email, usado_em) VALUES(?,?,?) "
+                     "ON CONFLICT(empresa_id, email) DO UPDATE SET usado_em=excluded.usado_em",
+                     (emp["id"], e_, agora()))
+    de_msgs = {x.lower() for (p,) in db().execute("SELECT para FROM email_mensagens WHERE para<>''")
+               for x in lista_enderecos(p)}
+    sug = [x.lower() for x in lista_enderecos(sugerido)]
+    enviados = [x.lower() for x in dest]
+    tirou = [x for x in sug if x not in enviados]
+    digitou = [x for x in dest if x.lower() not in sug and x.lower() not in de_msgs]
+    if tirou and digitou:
+        prox = ""
+    else:  # endereços que vieram de mensagem pronta voltam sozinhos quando a mensagem for usada
+        prox = "; ".join(x for x in dest if x.lower() in sug or x.lower() not in de_msgs)
+    db().execute("UPDATE empresas SET para_sugerido=? WHERE id=?", (prox, emp["id"]))
 
 
 def sem_movimento(t, emp):
@@ -2688,6 +2747,18 @@ def enviar_smtp(cfg, para, cc, assunto, corpo_html, anexos, cco=()):
             dados = fh.read()
         tipo = (mimetypes.guess_type(a["nome"])[0] or "application/octet-stream").split("/", 1)
         msg.add_attachment(dados, maintype=tipo[0], subtype=tipo[1], filename=a["nome"])
+    srv = conecta_smtp(cfg)
+    try:
+        srv.send_message(msg, to_addrs=list(para) + list(cc) + list(cco))
+    finally:
+        try:
+            srv.quit()
+        except Exception:
+            pass
+
+
+def conecta_smtp(cfg):
+    """Abre a conexão com o servidor de envio e faz o login (sem enviar nada)."""
     porta = int(cfg["smtp_porta"] or (465 if cfg["smtp_seguranca"] == "ssl" else 587))
     if cfg["smtp_seguranca"] == "ssl":
         srv = smtplib.SMTP_SSL(cfg["smtp_host"], porta, timeout=30, context=ssl.create_default_context())
@@ -2698,12 +2769,13 @@ def enviar_smtp(cfg, para, cc, assunto, corpo_html, anexos, cco=()):
             srv.starttls(context=ssl.create_default_context())
         if cfg["smtp_usuario"]:
             srv.login(cfg["smtp_usuario"], cfg["smtp_senha"])
-        srv.send_message(msg, to_addrs=list(para) + list(cc) + list(cco))
-    finally:
+    except Exception:
         try:
-            srv.quit()
+            srv.close()
         except Exception:
             pass
+        raise
+    return srv
 
 
 def n_rascunhos():
@@ -2783,9 +2855,9 @@ def email_editar(eid):
         if acao == "copiar":
             nid = db().execute(
                 "INSERT INTO emails(tarefa_id, empresa_id, competencia, para, cc, cco, assunto, corpo, anexos, status, "
-                "criado_em, criado_por, atualizado_em, atualizado_por) "
+                "criado_em, criado_por, atualizado_em, atualizado_por, para_sugerido) "
                 "SELECT tarefa_id, empresa_id, competencia, para, cc, cco, assunto, corpo, anexos, 'rascunho', "
-                "?,?,?,? "
+                "?,?,?,?, para "
                 "FROM emails WHERE id=?", (agora(), g.user["id"], agora(), g.user["id"], eid)).lastrowid
             log("Copiou e-mail", m["empresa_id"], m["competencia"], f"Cópia do e-mail nº {eid}")
             db().commit()
@@ -2860,7 +2932,8 @@ def email_editar(eid):
                         flash("Este e-mail já foi enviado.", "erro")
                         return redirect(url_for("email_editar", eid=eid))
                     try:
-                        enviar_smtp(cfg_email(), dest, lista_enderecos(cc), assunto_env, corpo_env, anexos,
+                        conta = cfg_envio()
+                        enviar_smtp(conta, dest, lista_enderecos(cc), assunto_env, corpo_env, anexos,
                                     lista_enderecos(cco))
                     except Exception as ex:  # noqa: BLE001 - mostra o erro do servidor de e-mail ao usuário
                         db().execute("UPDATE emails SET status='erro', erro=? WHERE id=?", (str(ex)[:500], eid))
@@ -2871,8 +2944,11 @@ def email_editar(eid):
                     db().execute("UPDATE emails SET status='enviado', erro=NULL, enviado_em=?, enviado_por=?, "
                                  "assunto_enviado=?, corpo_enviado=? WHERE id=?",
                                  (agora(), g.user["id"], assunto_env, corpo_env, eid))
+                    lembra_destinatarios(emp, dest, m["para_sugerido"] if m["para_sugerido"] is not None
+                                         else (emp["email"] or ""))
                     log("Enviou e-mail", m["empresa_id"], m["competencia"],
-                        f"Para {', '.join(dest)}: {assunto_env} ({len(anexos)} anexo(s))")
+                        f"Para {', '.join(dest)}: {assunto_env} ({len(anexos)} anexo(s)) "
+                        f"pela conta {conta['email_remetente']}")
                     db().commit()
                 flash("E-mail enviado.", "ok")
                 return redirect(url_for("email_editar", eid=eid))
@@ -2894,6 +2970,7 @@ def email_editar(eid):
         if m["status"] != "enviado" else []
     msgs = [{"id": r["id"], "titulo": r["titulo"], "corpo": aplica_vars(r["corpo"], v, True),
              "assunto": aplica_vars(r["assunto"], v),
+             "para": filtra_cond(r["para"], chaves_m | {chave_cond(r["titulo"])}),
              "cc": filtra_cond(r["cc"], chaves_m | {chave_cond(r["titulo"])}),
              "cco": filtra_cond(r["cco"], chaves_m | {chave_cond(r["titulo"])}),
              "tem_anexos": bool((modelos_mensagem(emp, r) or "").strip())}
@@ -2901,9 +2978,14 @@ def email_editar(eid):
     ja = {a["caminho"] for a in anexos}
     nao_achados = [f for f in json.loads(m["avisos"] or "[]") if f["caminho"] not in ja] \
         if m["status"] != "enviado" else []
+    usados = [r[0] for r in db().execute("SELECT email FROM empresa_destinatarios WHERE empresa_id=? "
+                                         "ORDER BY usado_em DESC", (m["empresa_id"],))]
+    if emp["email"]:
+        usados += [x for x in lista_enderecos(emp["email"]) if x.lower() not in [u.lower() for u in usados]]
     return render_template("email.html", m=m, anexos=anexos, mensagens=msgs, nao_achados=nao_achados,
                            avisos_venc=avisos_venc if m["status"] != "enviado" else [], sem_venc=sem_venc,
-                           assinatura=aplica_vars(assinatura_do_usuario(), v, True))
+                           assinatura=aplica_vars(assinatura_do_usuario(), v, True), usados=usados,
+                           conta=cfg_envio()["email_remetente"], conta_propria=tem_conta_propria(g.user))
 
 
 @app.route("/atualizacoes")
@@ -2996,18 +3078,20 @@ def mensagens():
                       request.form.get("cc", "").strip(), request.form.get("cco", "").strip(),
                       request.form.get("anexos", "").strip(), 1 if request.form.get("condicional") else 0,
                       1 if request.form.get("auto_anexo") else 0,
-                      int(request.form.get("ordem")) if (request.form.get("ordem") or "").isdigit() else 0, dono)
+                      int(request.form.get("ordem")) if (request.form.get("ordem") or "").isdigit() else 0, dono,
+                      request.form.get("para", "").strip())
             quem = "para todos" if dono is None else "pessoal"
             if not titulo:
                 flash("Informe o título da mensagem.", "erro")
             elif acao == "msg_nova":
                 db().execute("INSERT INTO email_mensagens(titulo, assunto, corpo, cc, cco, anexos, condicional, "
-                             "auto_anexo, ordem, usuario_id) VALUES(?,?,?,?,?,?,?,?,?,?)", campos)
+                             "auto_anexo, ordem, usuario_id, para) VALUES(?,?,?,?,?,?,?,?,?,?,?)", campos)
                 log("Criou mensagem pronta de e-mail", detalhe=f"{titulo} ({quem})")
                 flash("Mensagem pronta criada.", "ok")
             elif atual is not None:
                 db().execute("UPDATE email_mensagens SET titulo=?, assunto=?, corpo=?, cc=?, cco=?, anexos=?, "
-                             "condicional=?, auto_anexo=?, ordem=?, usuario_id=? WHERE id=?", campos + (atual["id"],))
+                             "condicional=?, auto_anexo=?, ordem=?, usuario_id=?, para=? WHERE id=?",
+                             campos + (atual["id"],))
                 log("Alterou mensagem pronta de e-mail", detalhe=f"{titulo} ({quem})")
                 flash("Mensagem pronta salva.", "ok")
         elif acao == "msg_excluir" and atual is not None:
@@ -3022,7 +3106,47 @@ def mensagens():
     else:
         msgs = db().execute(sql + " WHERE m.usuario_id IS NULL OR m.usuario_id=? ORDER BY m.usuario_id IS NOT NULL, "
                                   "m.ordem, m.titulo", (eu,)).fetchall()
-    return render_template("mensagens.html", mensagens=msgs, admin=admin)
+    return render_template("mensagens.html", mensagens=msgs, admin=admin, conta_propria=tem_conta_propria(g.user),
+                           conta_escritorio=cfg_email()["email_remetente"])
+
+
+@app.route("/mensagens/servidor", methods=["POST"])
+@login_required
+def servidor_envio():
+    """Conta de envio do próprio usuário (v1.14). Vazia = envia pela conta do escritório. A senha nunca volta à tela."""
+    acao = request.form.get("acao", "salvar")
+    f = {k: request.form.get(k, "").strip() for k in SMTP_USUARIO}
+    f["smtp_senha"] = request.form.get("smtp_senha", "") or (g.user["smtp_senha"] or "")
+    if not f["email_remetente"] and "@" in f["smtp_usuario"]:
+        f["email_remetente"] = f["smtp_usuario"]
+    if acao == "testar":
+        if not f["smtp_host"]:
+            return {"ok": False, "msg": "Informe o servidor."}
+        cfg = cfg_email()
+        cfg.update(f)
+        try:
+            conecta_smtp(cfg).quit()
+        except smtplib.SMTPAuthenticationError as ex:
+            return {"ok": False, "msg": f"Usuário ou senha recusados pelo servidor ({ex.smtp_code})."}
+        except socket.gaierror:
+            return {"ok": False, "msg": "Servidor não encontrado. Confira o endereço (ex.: smtp.gmail.com)."}
+        except (socket.timeout, TimeoutError, ConnectionRefusedError):
+            return {"ok": False, "msg": "O servidor não respondeu. Confira a porta e a segurança (587 STARTTLS ou 465 SSL)."}
+        except Exception as ex:  # noqa: BLE001 - devolve o erro do servidor para a pessoa ver
+            return {"ok": False, "msg": f"Falhou: {ex}"[:400]}
+        return {"ok": True, "msg": "Conexão e login OK."}
+    if acao == "limpar":
+        f = {k: "" for k in SMTP_USUARIO}
+    elif f["smtp_host"] and not f["email_remetente"]:
+        flash("Informe o e-mail do remetente da sua conta.", "erro")
+        return redirect(url_for("mensagens"))
+    db().execute("UPDATE usuarios SET " + ", ".join(f"{k}=?" for k in SMTP_USUARIO) + " WHERE id=?",
+                 [f[k] for k in SMTP_USUARIO] + [g.user["id"]])
+    log("Alterou a própria conta de envio de e-mail",
+        detalhe=f"{f['email_remetente']} em {f['smtp_host']}" if f["smtp_host"] else "usa a conta do escritório")
+    db().commit()
+    flash("Servidor de envio salvo." if f["smtp_host"] else "Você volta a enviar pela conta do escritório.", "ok")
+    return redirect(url_for("mensagens"))
 
 
 # --------------------------------------------------------------------------
@@ -3476,6 +3600,20 @@ def importar_empresas(texto):
 @login_required
 def admin_empresa(eid):
     e = db().execute("SELECT * FROM empresas WHERE id=?", (eid,)).fetchone()
+    if e is not None and request.method == "POST" and request.form.get("acao") == "destinatarios":
+        if not pode_editar_empresa(eid):
+            abort(403)
+        tirar = [x for x in request.form.getlist("excluir") if x.strip()]
+        for x in tirar:
+            db().execute("DELETE FROM empresa_destinatarios WHERE empresa_id=? AND email=?", (eid, x))
+        if tirar and e["para_sugerido"]:
+            resto = [x for x in lista_enderecos(e["para_sugerido"]) if x.lower() not in [t.lower() for t in tirar]]
+            db().execute("UPDATE empresas SET para_sugerido=? WHERE id=?", ("; ".join(resto), eid))
+        if tirar:
+            log("Excluiu e-mails usados da empresa", eid, detalhe="; ".join(tirar))
+            flash(f"{len(tirar)} e-mail(s) excluído(s) da lista.", "ok")
+        db().commit()
+        return redirect(url_for("admin_empresa", eid=eid))
     if e is None:
         abort(404)
     if not pode_editar_empresa(eid):
@@ -3490,6 +3628,9 @@ def admin_empresa(eid):
                       request.form.get("regime", "").strip(), 1 if request.form.get("ativa") else 0, anexos,
                       exportacao, request.form.get("email", "").strip(), request.form.get("pasta", "").strip(), eid))
         db().execute("UPDATE empresas SET anexos_email=? WHERE id=?", (request.form.get("anexos_email", "").strip(), eid))
+        if (request.form.get("email", "").strip()) != (e["email"] or ""):
+            # trocou o e-mail do cadastro: o próximo rascunho volta a vir com ele
+            db().execute("UPDATE empresas SET para_sugerido=NULL WHERE id=?", (eid,))
         if "cidade" in request.form:
             db().execute("UPDATE empresas SET cidade=?, uf=?, sem_email=? WHERE id=?",
                          (request.form.get("cidade", "").strip(), request.form.get("uf", "").strip().upper()[:2],
@@ -3532,7 +3673,10 @@ def admin_empresa(eid):
     msgs = db().execute(
         "SELECT m.*, em.anexos AS anexos_empresa FROM email_mensagens m LEFT JOIN empresa_mensagem em "
         "ON em.mensagem_id=m.id AND em.empresa_id=? ORDER BY m.ordem, m.titulo", (eid,)).fetchall()
+    destinatarios = db().execute("SELECT * FROM empresa_destinatarios WHERE empresa_id=? ORDER BY usado_em DESC",
+                                 (eid,)).fetchall()
     return render_template("admin_empresa.html", e=e, usuarios=usuarios, ANEXOS=simples.ANEXOS,
+                           destinatarios=destinatarios, para_proximo=para_sugerido(e),
                            anexos_e=anexos_de(e), mensagens=msgs, anexos_gerais=cfg_email()["email_anexos"],
                            obrigacoes=obrigacoes_lista(), obr_e=obrigacoes_da_empresa(eid),
                            obr_anexos={r[0]: r[1] for r in db().execute(

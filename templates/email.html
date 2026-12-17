@@ -26,13 +26,14 @@
 <form method="post" enctype="multipart/form-data" class="form-email" id="form-email">
   <input type="hidden" name="_csrf" value="{{ csrf() }}">
   <div class="email-cab">
-    <label>Para<input name="para" value="{{ m.para or '' }}" placeholder="e-mail da empresa (vários separados por ;)"></label>
+    <label>Para<input name="para" value="{{ m.para or '' }}" placeholder="e-mail da empresa (vários separados por ;)" autocomplete="off" data-sugestoes="{{ usados|tojson|forceescape }}"></label>
     <label>Cc<input name="cc" value="{{ m.cc or '' }}" placeholder="opcional"></label>
     <label>Cco <small>(cópia oculta)</small><input name="cco" value="{{ m.cco or '' }}" placeholder="opcional"></label>
     <label>Assunto<input name="assunto" value="{{ m.assunto or '' }}"></label>
   </div>
   {{ editor('corpo', m.corpo or '', 320, mensagens, assinatura) }}
-  <p><small><code>{cumprimento}</code> vira Bom dia, Boa tarde ou Boa noite na hora do envio (também <code>{data_envio}</code> e <code>{hora_envio}</code>). Ao inserir uma mensagem pronta, o assunto, o Cc, o Cco e os anexos dela também entram.</small></p>
+  <p><small><code>{cumprimento}</code> vira Bom dia, Boa tarde ou Boa noite na hora do envio (também <code>{data_envio}</code> e <code>{hora_envio}</code>). Ao inserir uma mensagem pronta, o assunto, o Para, o Cc, o Cco e os anexos dela também entram.
+  Sai pela {{ 'sua conta' if conta_propria else 'conta do escritório' }}{{ ': ' ~ conta if conta }}.</small></p>
   <fieldset class="anexos-email"><legend>Anexos</legend>
     {% for a in anexos %}
       <label class="check {{ '' if a.existe else 'faltando' }}"><input type="checkbox" name="manter_anexo" value="{{ loop.index0 }}" checked>
@@ -58,7 +59,7 @@
   <div class="acoes">
     <button class="btn primario" name="acao" value="salvar">Salvar rascunho</button>
     <button class="btn" name="acao" value="procurar" title="Procura de novo os arquivos pelos modelos de caminho">Procurar anexos</button>
-    <button class="btn btn-enviar" name="acao" value="enviar" onclick="return confirm('Enviar este e-mail agora?')">Enviar agora</button>
+    <button class="btn btn-enviar" name="acao" value="enviar">Enviar agora</button>
     <button class="btn btn-perigo" name="acao" value="excluir" formnovalidate onclick="return confirm('Excluir este rascunho?')">Excluir rascunho</button>
     <small>O rascunho fica salvo: você pode enviar depois. Depois do envio ele aparece como "Enviado".</small>
   </div>
