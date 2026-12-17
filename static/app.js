@@ -413,3 +413,88 @@ window.fechaJanela = function (el) {
 document.addEventListener('click', function (e) {
   if (e.target.tagName === 'DIALOG' && e.target.classList.contains('janela')) fechaJanela(e.target);
 });
+
+// Competência digitada: 112026 vira 11/2026 enquanto digita
+(function () {
+  var c = document.querySelector('.comp-digitada');
+  if (!c) return;
+  c.addEventListener('focus', function () { c.select(); });
+  c.addEventListener('input', function () {
+    var d = c.value.replace(/\D/g, '');
+    if (d.length > 2 && c.value.indexOf('/') < 0) c.value = d.slice(0, 2) + '/' + d.slice(2, 6);
+  });
+})();
+
+// Tabela de controle do início (v1.10): WhatsApp, observação, "sem e-mail" e ordem arrastando
+(function () {
+  var tab = document.getElementById('tab-controle');
+  if (!tab) return;
+  var csrf = document.getElementById('csrf-controle').value;
+  function salva(tr, campo, valor, depois) {
+    var f = new FormData();
+    f.append('_csrf', csrf); f.append('campo', campo); f.append('valor', valor);
+    tr.classList.add('salvando-linha');
+    fetch(tr.dataset.controle, { method: 'POST', body: f, credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function () { tr.classList.remove('salvando-linha'); tr.classList.add('salvo-linha');
+        setTimeout(function () { tr.classList.remove('salvo-linha'); }, 900); if (depois) depois(); })
+      .catch(function () { tr.classList.remove('salvando-linha'); alert('Não foi possível salvar. Recarregue a página.'); });
+  }
+  tab.addEventListener('change', function (e) {
+    var tr = e.target.closest('tr');
+    if (e.target.classList.contains('whats')) salva(tr, 'whats', e.target.checked ? '1' : '0');
+    if (e.target.hasAttribute('data-sem-email')) salva(tr, 'sem_email', '1', function () { location.reload(); });
+  });
+  tab.addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-sem-email]');
+    if (b) salva(b.closest('tr'), 'sem_email', '0', function () { location.reload(); });
+  });
+  tab.querySelectorAll('.obs-controle').forEach(function (o) {
+    o.dataset.antes = o.value;
+    o.addEventListener('blur', function () {
+      if (o.value === o.dataset.antes && !o.classList.contains('herdada')) return;
+      if (o.value === o.dataset.antes && o.classList.contains('herdada')) return;
+      o.dataset.antes = o.value; o.classList.remove('herdada');
+      salva(o.closest('tr'), 'obs', o.value);
+    });
+    o.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); o.blur(); } });
+  });
+
+  // ordem arrastando
+  var corpo = tab.tBodies[0], arrastando = null;
+  var botao = document.getElementById('btn-arrastar');
+  if (botao) botao.addEventListener('click', function () {
+    var ligado = tab.classList.toggle('modo-arrastar');
+    botao.classList.toggle('primario', ligado);
+    botao.textContent = ligado ? '✔ Pronto (agora salve a ordem)' : '↕ Organizar arrastando';
+    corpo.querySelectorAll('tr[data-empresa]').forEach(function (tr) { tr.draggable = ligado; });
+  });
+  corpo.addEventListener('dragstart', function (e) {
+    arrastando = e.target.closest('tr'); arrastando.classList.add('arrastando');
+    e.dataTransfer.effectAllowed = 'move';
+  });
+  corpo.addEventListener('dragend', function () { if (arrastando) arrastando.classList.remove('arrastando'); arrastando = null; });
+  corpo.addEventListener('dragover', function (e) {
+    if (!arrastando) return;
+    e.preventDefault();
+    var alvo = e.target.closest('tr');
+    if (!alvo || alvo === arrastando) return;
+    var r = alvo.getBoundingClientRect();
+    corpo.insertBefore(arrastando, e.clientY > r.top + r.height / 2 ? alvo.nextSibling : alvo);
+  });
+  var fo = document.getElementById('form-ordem');
+  if (fo) fo.addEventListener('submit', function (e) {
+    var b = e.submitter;
+    var ids = Array.prototype.map.call(corpo.querySelectorAll('tr[data-empresa]'), function (tr) { return tr.dataset.empresa; });
+    fo.empresas.value = ids.join(',');
+    if (b && b.dataset.novo) {
+      var n = prompt('Nome desta ordem (ex.: Prioridade da semana):', '');
+      if (!n || !n.trim()) { e.preventDefault(); return; }
+      fo.nome.value = n.trim(); fo.id.value = '';
+    } else if (b && b.dataset.renomear) {
+      var r = prompt('Novo nome da ordem:', fo.nome.value);
+      if (!r || !r.trim()) { e.preventDefault(); return; }
+      fo.nome.value = r.trim();
+    }
+  });
+})();

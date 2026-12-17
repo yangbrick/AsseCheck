@@ -18,6 +18,8 @@
   <fieldset><legend>Obrigações / impostos</legend>
     {% for o in obrigacoes %}<label class="check"><input type="checkbox" name="obrigacoes" value="{{ o.id }}" {{ 'checked' if o.nome in obr_e }}> {{ o.nome }}</label>{% endfor %}
   </fieldset>
+  <div class="form-linha"><label style="flex:1">Cidade<input name="cidade" value="{{ e.cidade or '' }}"></label>
+    <label>UF<input name="uf" value="{{ e.uf or '' }}" size="2" maxlength="2"></label></div>
   <label>E-mail da empresa<input name="email" value="{{ e.email or '' }}"></label>
   <label>Pasta da empresa<input name="pasta" value="{{ e.pasta or '' }}"></label>
   <label>Pedir para<select name="destinatario_id" required>

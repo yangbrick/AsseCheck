@@ -42,7 +42,7 @@
 
   <h2>Anexos automáticos</h2>
   <p><small>Um caminho por linha. Quando o rascunho é criado, o AsseCheck procura esses arquivos e anexa os que encontrar.
-  <code>AAAA</code> = ano, <code>MM</code> = mês, <code>AA</code> = ano com 2 dígitos (da competência). Competência anterior: <code>{aaaa_ant}</code> <code>{mm_ant}</code> <code>{aa_ant}</code>; seguinte: <code>{aaaa_prox}</code> <code>{mm_prox}</code> <code>{aa_prox}</code>.
+  <code>AAAA</code> ou <code>{aaaa}</code> = ano, <code>MM</code> ou <code>{mm}</code> = mês, <code>AA</code> ou <code>{aa}</code> = ano com 2 dígitos (da competência). Competência anterior: <code>{aaaa_ant}</code> <code>{mm_ant}</code> <code>{aa_ant}</code>; seguinte: <code>{aaaa_prox}</code> <code>{mm_prox}</code> <code>{aa_prox}</code>.
   Também valem <code>{codigo}</code>, <code>{empresa}</code>, <code>{cnpj}</code> e <code>{pasta}</code> (pasta do cadastro da empresa). Use <code>*</code> para qualquer texto. Cada empresa pode ter os seus próprios caminhos no cadastro dela.<br>
   Exemplos: <code>{pasta}\simplesnacional\AAAA\MM-AAAA\DAS MM-AAAA.pdf</code> · <code>{pasta}\simplesnacional\{aaaa_prox}\{mm_prox}-{aaaa_prox}\DAS*.pdf</code></small></p>
   <textarea name="email_anexos" rows="4" class="largo" placeholder="{pasta}\simplesnacional\AAAA\MM-AAAA\DAS MM-AAAA.pdf">{{ cfg.email_anexos }}</textarea>

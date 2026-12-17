@@ -286,7 +286,7 @@ dialog.janela .fechar { border: none; background: none; font-size: 18px; cursor:
 .legenda i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .bloco-barras { flex: 1; min-width: 300px; }
 .barras { display: flex; flex-direction: column; gap: 7px; }
-.linha-barra { display: grid; grid-template-columns: minmax(90px, 180px) 1fr auto; gap: 10px; align-items: center; padding: 2px 4px; border-radius: 6px; }
+.linha-barra { display: grid; grid-template-columns: var(--rot, 140px) 1fr 110px; gap: 10px; align-items: center; padding: 2px 4px; border-radius: 6px; }
 .linha-barra:hover { background: #f2f6fb; }
 .linha-barra[data-href] { cursor: pointer; }
 .rot-barra { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -294,3 +294,32 @@ dialog.janela .fechar { border: none; background: none; font-size: 18px; cursor:
 .enche { display: block; height: 100%; width: 0; transition: width .7s cubic-bezier(.2, .8, .2, 1); }
 .val-barra { font-size: 12px; color: var(--cinza); white-space: nowrap; min-width: 70px; text-align: right; }
 .dica-grafico { position: fixed; z-index: 1000; pointer-events: none; background: #1f2d3d; color: #fff; font-size: 12px; line-height: 1.45; padding: 7px 10px; border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, .2); max-width: 280px; }
+/* v1.10: competência digitada */
+form.comp { display: flex; align-items: center; gap: 4px; }
+form.comp label { margin-right: 4px; }
+.comp-digitada { width: 78px; text-align: center; font-weight: 600; padding: 4px 6px; border-radius: 6px; border: 1px solid #c9d6e3; }
+form.comp .passo { border: none; background: rgba(255,255,255,.15); color: inherit; border-radius: 5px; cursor: pointer; padding: 3px 7px; font-size: 11px; }
+form.comp .passo:hover { background: rgba(255,255,255,.3); }
+/* v1.10: tabela de controle por empresa */
+.barra-ordem { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 8px; }
+.barra-ordem .dica-ordem { color: var(--cinza); }
+.tabela.controle td { vertical-align: middle; }
+.tabela.controle .obs-controle { width: 100%; min-width: 140px; border: 1px solid transparent; background: transparent; padding: 3px 5px; border-radius: 4px; }
+.tabela.controle .obs-controle:hover, .tabela.controle .obs-controle:focus { border-color: var(--borda); background: #fff; }
+.tabela.controle .obs-controle.herdada { color: var(--cinza); font-style: italic; }
+.tabela.controle .centro { text-align: center; }
+.tabela.controle .pend { color: #b05a00; font-size: 12px; }
+.tabela.controle .ok-env { color: #1d7a3a; font-size: 12px; }
+.tabela.controle .sem-email { color: var(--cinza); font-size: 12px; }
+.tabela.controle label.mini { font-size: 11px; color: var(--cinza); display: block; }
+.tabela.controle .arrasta-col { display: none; width: 18px; }
+.tabela.controle.modo-arrastar .arrasta-col { display: table-cell; }
+.tabela.controle.modo-arrastar tr[data-empresa] { cursor: grab; }
+.tabela.controle .alca { color: var(--cinza); font-size: 16px; }
+.tabela.controle tr.arrastando { opacity: .45; background: #e8f1fb; }
+.tabela.controle tr.salvando-linha { background: #fffbe6; }
+.tabela.controle tr.salvo-linha { background: #e8f7ee; transition: background .6s; }
+.rot-barra { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.val-barra { text-align: right; white-space: nowrap; }
+.trilho { justify-content: flex-start; }
+.legenda .leg-itens { font-weight: 600; margin-bottom: 2px; }

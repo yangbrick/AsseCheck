@@ -9,7 +9,10 @@
   <label>Nome / razão social<input name="nome" value="{{ e.nome }}" required></label>
   <label>CNPJ<input name="cnpj" value="{{ e.cnpj or '' }}"></label>
   <label>Regime<input name="regime" value="{{ e.regime or '' }}" list="regimes"></label>
+  <div class="form-linha"><label style="flex:1">Cidade <small>(opcional)</small><input name="cidade" value="{{ e.cidade or '' }}"></label>
+    <label>UF<input name="uf" value="{{ e.uf or '' }}" size="2" maxlength="2"></label></div>
   <label>E-mail da empresa <small>(opcional; vários separados por ;)</small><input name="email" value="{{ e.email or '' }}" placeholder="contato@empresa.com.br"></label>
+  <label class="check"><input type="checkbox" name="sem_email" value="1" {{ 'checked' if e.sem_email }}> Sem e-mail para esta empresa <small>(não cobra o envio de e-mail no início)</small></label>
   <label>Pasta da empresa <small>(opcional; usada como {pasta} no caminho dos anexos)</small><input name="pasta" value="{{ e.pasta or '' }}" placeholder="C:\Clientes\Empresa X"></label>
   <label>Modelo de checklist <small>(a troca vale a partir de {{ comp|comp }}; competências anteriores não mudam)</small>
     <select name="modelo_id">{% for m in modelos %}<option value="{{ m.id }}" {{ 'selected' if m.id == modelo_e }}>{{ m.nome }}</option>{% endfor %}</select></label>
@@ -32,7 +35,7 @@
   </fieldset>
   <label class="check"><input type="checkbox" name="ativa" {{ 'checked' if e.ativa }}> Ativa</label>
   <fieldset><legend>Anexos do e-mail desta empresa</legend>
-    <small>Caminhos, um por linha. Em branco = usa o padrão da configuração de e-mail. Valem <code>AAAA</code>, <code>MM</code>, <code>{aaaa_ant}</code>, <code>{mm_ant}</code>, <code>{aaaa_prox}</code>, <code>{mm_prox}</code>, <code>{pasta}</code> e <code>*</code>.</small>
+    <small>Caminhos, um por linha. Em branco = usa o padrão da configuração de e-mail. Valem <code>AAAA</code>/<code>{aaaa}</code>, <code>MM</code>/<code>{mm}</code>, <code>{aaaa_ant}</code>, <code>{mm_ant}</code>, <code>{aaaa_prox}</code>, <code>{mm_prox}</code>, <code>{pasta}</code> e <code>*</code>.</small>
     <label>Anexos gerais<textarea name="anexos_email" rows="2" class="largo" placeholder="{{ anexos_gerais or 'padrão da configuração' }}">{{ e.anexos_email or '' }}</textarea></label>
     {% for msg in mensagens %}
     <label>{{ msg.titulo }}{% if msg.condicional %} <small class="tag">parte condicional</small>{% endif %}

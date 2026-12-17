@@ -40,6 +40,11 @@
         <small>{% if a.existe %}{{ (a.tamanho / 1024)|round(0)|int }} KB · {{ a.caminho }}{% else %}não encontrado: {{ a.caminho }}{% endif %}</small></label>
     {% else %}<p class="vazio">Nenhum anexo. Desmarcar um anexo tira ele do e-mail ao salvar.</p>
     {% endfor %}
+    {% if nao_achados %}
+    <div class="aviso erro"><strong>⚠ Anexo(s) não encontrado(s):</strong> o AsseCheck procurou e não achou o arquivo.
+      Confira se o arquivo já foi salvo na pasta e se o nome está igual, depois clique em "Procurar anexos".
+      {% for f in nao_achados %}<br><code>{{ f.caminho }}</code> <small>({{ f.origem }})</small>{% endfor %}</div>
+    {% endif %}
     <p class="aviso-anexos-msg aviso info" hidden>Os anexos da mensagem pronta entram quando você salvar o rascunho.</p>
     <label>Adicionar arquivos<input type="file" name="novos_anexos" multiple></label>
   </fieldset>

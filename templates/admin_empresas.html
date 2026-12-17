@@ -69,6 +69,8 @@
       <label>Nome / razão social<input name="nome" required></label>
       <label>CNPJ<input name="cnpj"></label>
       <label>Regime<input name="regime" list="regimes"></label>
+      <div class="form-linha"><label style="flex:1">Cidade <small>(opcional)</small><input name="cidade"></label>
+        <label>UF<input name="uf" size="2" maxlength="2"></label></div>
       <label>E-mail (opcional)<input name="email" placeholder="contato@empresa.com.br"></label>
       <label>Modelo de checklist<select name="modelo_id">{% for m in modelos %}<option value="{{ m.id }}">{{ m.nome }}</option>{% endfor %}</select></label>
       <fieldset><legend>Obrigações / impostos que a empresa tem</legend>

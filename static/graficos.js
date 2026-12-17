@@ -1,4 +1,4 @@
-// AsseCheck 1.9: gráficos que abrem ao clicar nos cartões do início (SVG puro, sem bibliotecas)
+// AsseCheck 1.10: gráficos que abrem ao clicar nos cartões do início (SVG puro, sem bibliotecas)
 (function () {
   var fonte = document.getElementById('dados-graficos');
   if (!fonte) return;
@@ -32,23 +32,19 @@
     dica.style.left = x + 'px'; dica.style.top = y + 'px';
   });
 
-  // ---------- rosca com a divisão por status ----------
+  // ---------- rosca: progresso real do checklist (itens feitos / itens de todas as empresas) ----------
   function rosca(r) {
+    var total = r.itens_total || 0, feitos = r.itens_feitos || 0, raio = 54, circ = 2 * Math.PI * raio;
+    var frac = total ? feitos / total : 0, comp = frac * circ;
+    var dicaTxt = '<b>Checklist</b><br>' + feitos + ' de ' + total + ' itens feitos · ' + pct(r.pct_checklist) + '%' +
+      '<br>' + r.concluidas + ' de ' + r.total + ' empresa' + (r.total === 1 ? '' : 's') + ' concluída' + (r.total === 1 ? '' : 's');
+    var svg = '<svg viewBox="0 0 140 140" class="rosca"><circle cx="70" cy="70" r="' + raio + '" class="rosca-fundo" data-dica="' + esc(dicaTxt) + '"/>';
+    if (comp > 0) svg += '<circle cx="70" cy="70" r="' + raio + '" class="rosca-parte" stroke="' + (frac >= 1 ? CORES.concluida : '#2f80c9') + '" ' +
+      'stroke-dasharray="0 ' + circ + '" data-final="' + comp + ' ' + (circ - comp) + '" data-dica="' + esc(dicaTxt) + '"/>';
+    svg += '<text x="70" y="66" class="rosca-num">' + pct(r.pct_checklist) + '%</text>' +
+      '<text x="70" y="86" class="rosca-rot">do checklist</text></svg>';
     var partes = [['concluida', r.concluidas], ['andamento', r.andamento], ['pendente', r.nao_iniciadas]];
-    var total = r.total || 0, raio = 54, circ = 2 * Math.PI * raio, ac = 0;
-    var svg = '<svg viewBox="0 0 140 140" class="rosca"><circle cx="70" cy="70" r="' + raio + '" class="rosca-fundo"/>';
-    partes.forEach(function (p) {
-      if (!p[1] || !total) return;
-      var frac = p[1] / total, comp = frac * circ;
-      var dicaTxt = '<b>' + NOMES[p[0]] + '</b><br>' + p[1] + ' de ' + total + ' empresas · ' + pct(Math.round(frac * 1000) / 10) + '%';
-      svg += '<circle cx="70" cy="70" r="' + raio + '" class="rosca-parte" stroke="' + CORES[p[0]] + '" ' +
-        'stroke-dasharray="0 ' + circ + '" data-final="' + comp + ' ' + (circ - comp) + '" stroke-dashoffset="' + (-ac) + '" ' +
-        'data-dica="' + esc(dicaTxt) + '"/>';
-      ac += comp;
-    });
-    svg += '<text x="70" y="66" class="rosca-num">' + pct(r.pct_concluidas) + '%</text>' +
-      '<text x="70" y="86" class="rosca-rot">concluído</text></svg>';
-    var leg = '<ul class="legenda">' + partes.map(function (p) {
+    var leg = '<ul class="legenda"><li class="leg-itens">' + feitos + ' de ' + total + ' itens</li>' + partes.map(function (p) {
       return '<li><i style="background:' + CORES[p[0]] + '"></i>' + NOMES[p[0]] + ' <b>' + p[1] + '</b></li>';
     }).join('') + '</ul>';
     return '<div class="bloco-rosca">' + svg + leg + '</div>';
@@ -118,6 +114,11 @@
   function anima(painel) {
     requestAnimationFrame(function () {
       requestAnimationFrame(function () {
+        painel.querySelectorAll('.barras').forEach(function (bx) {  // todas as barras começam no mesmo ponto
+          var larg = 0;
+          bx.querySelectorAll('.rot-barra').forEach(function (r) { r.style.width = 'max-content'; larg = Math.max(larg, r.offsetWidth); r.style.width = ''; });
+          bx.style.setProperty('--rot', Math.min(Math.max(larg + 4, 60), 260) + 'px');
+        });
         painel.querySelectorAll('.enche').forEach(function (b) { b.style.width = b.style.getPropertyValue('--w'); });
         painel.querySelectorAll('.rosca-parte').forEach(function (c) { c.setAttribute('stroke-dasharray', c.getAttribute('data-final')); });
       });

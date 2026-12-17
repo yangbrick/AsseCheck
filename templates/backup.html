@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Backup{% endblock %}
+{% block content %}
+<h1>Backup em Excel</h1>
+<div class="caixa-gerar">
+  <p>Gera um arquivo <b>.xlsx</b> com uma planilha de resumo e <b>uma planilha para cada empresa</b>: cadastro,
+  status, tempo, checklist com quem marcou, faturamento do Simples, e-mails{% if pode('ver_logs') %} e histórico{% endif %}.</p>
+  <p>{% if todas %}Você vai baixar <b>todas as empresas</b>.{% else %}Você vai baixar <b>as suas empresas</b>.{% endif %}</p>
+  <form method="post" class="form-linha">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}">
+    <label>Competência<input name="competencia" value="{{ comp|comp }}" size="8" placeholder="MM/AAAA" required></label>
+    <button class="btn primario">⬇ Baixar .xlsx</button>
+  </form>
+</div>
+{% endblock %}

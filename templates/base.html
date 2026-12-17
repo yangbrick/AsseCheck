@@ -23,7 +23,7 @@
     {% if pode('ver_logs') %}
     <a href="{{ url_for('logs') }}" class="{{ 'ativo' if request.endpoint=='logs' }}">Logs</a>
     {% endif %}
-    {% if pode('empresas') or pode('usuarios') or pode('checklist_modelo') or pode('backup') or pode('config_email') %}
+    {% if pode('empresas') or pode('usuarios') or pode('checklist_modelo') or pode('config_email') %}
     <span class="menu">
       <a href="#" class="{{ 'ativo' if request.endpoint and request.endpoint.startswith('admin') }}">Cadastros ▾</a>
       <span class="sub">
@@ -31,7 +31,6 @@
         {% if pode('usuarios') %}<a href="{{ url_for('admin_usuarios') }}">Usuários e permissões</a>{% endif %}
         {% if pode('checklist_modelo') %}<a href="{{ url_for('admin_checklist') }}">Modelos de checklist</a>{% endif %}
         {% if pode('config_email') %}<a href="{{ url_for('admin_email') }}">Configuração de e-mail</a>{% endif %}
-        {% if pode('backup') %}<a href="{{ url_for('admin_backup') }}">Baixar backup</a>{% endif %}
       </span>
     </span>
     {% endif %}
@@ -39,15 +38,16 @@
   <form method="post" action="{{ url_for('set_competencia') }}" class="comp">
     <input type="hidden" name="_csrf" value="{{ csrf() }}">
     <input type="hidden" name="voltar" value="{{ request.full_path }}">
-    <label>Competência
-      <select name="competencia" onchange="this.form.submit()">
-        {% for c in comps %}<option value="{{ c }}" {{ 'selected' if c==comp }}>{{ c|comp }}</option>{% endfor %}
-        {% if comp not in comps %}<option value="{{ comp }}" selected>{{ comp|comp }}</option>{% endif %}
-      </select>
-    </label>
+    <label>Competência</label>
+    <input type="hidden" name="passo" value="">
+    <button type="button" class="passo" onclick="this.form.passo.value='-1';this.form.submit()" title="Competência anterior">◀</button>
+    <input name="competencia" value="{{ comp|comp }}" size="7" maxlength="7" placeholder="MM/AAAA" inputmode="numeric"
+      title="Digite a competência (MM/AAAA) e aperte Enter" autocomplete="off" class="comp-digitada">
+    <button type="button" class="passo" onclick="this.form.passo.value='1';this.form.submit()" title="Competência seguinte">▶</button>
   </form>
   <div class="quem">
     <span>{{ user.nome }}{% if user.perfil!='usuario' %} <small class="tag">{{ PERFIS[user.perfil]|lower }}</small>{% endif %}</span>
+    <a href="{{ url_for('backup') }}" title="Baixar backup em Excel (.xlsx)">Backup</a>
     <a href="{{ url_for('mensagens') }}" title="Mensagens prontas e assinatura de e-mail">Minhas mensagens</a>
     <a href="{{ url_for('trocar_senha') }}">Senha</a>
     <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="_csrf" value="{{ csrf() }}"><button class="link">Sair</button></form>

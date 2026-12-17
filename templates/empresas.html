@@ -16,6 +16,10 @@
     {% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if filtro_usuario==u.id }}>{{ u.nome }}</option>{% endfor %}
   </select>
   {% endif %}
+  <select name="ordem" title="Ordem da lista (só para você)">
+    {% for k, v in ORDENS_FIXAS.items() %}<option value="{{ k }}" {{ 'selected' if ordem == k }}>Ordem: {{ v }}</option>{% endfor %}
+    {% for o in ordens %}<option value="ordem:{{ o.id }}" {{ 'selected' if ordem == 'ordem:' ~ o.id }}>Ordem: {{ o.nome }}</option>{% endfor %}
+  </select>
   <button class="btn">Filtrar</button>
   <a class="btn" href="{{ request.full_path }}{{ '&' if '?' in request.full_path else '?' }}csv=1">Exportar CSV</a>
   <span class="resumo">{{ r.total }} empresa(s) · {{ r.pendentes }} pendente(s) · {{ r.concluidas }} concluída(s)</span>

@@ -16,7 +16,59 @@
   <button type="button" class="card" data-metrica="tempo" title="Clique para ver o gráfico"><div class="num pequeno">{{ r.tempo_medio or '—' }}</div><div class="rot">tempo médio por empresa</div></button>
 </div>
 <div class="painel-grafico" data-escopo="{{ escopo }}" hidden><div class="painel-dentro"></div></div>
-<div class="barra grande" title="{{ r.pct_concluidas }}% concluído"><span style="width: {{ r.pct_concluidas }}%"></span></div>
+{% endmacro %}
+
+{% macro tabela_controle() %}
+<h2 id="controle">Empresas da competência <small>{{ controle|length }} empresa(s)</small></h2>
+<div class="barra-ordem">
+  <form method="get" class="form-linha">
+    <label>Ordem
+      <select name="ordem" onchange="this.form.submit()">
+        {% for k, v in ORDENS_FIXAS.items() %}<option value="{{ k }}" {{ 'selected' if ordem == k }}>{{ v }}</option>{% endfor %}
+        {% if ordens %}<optgroup label="Minhas ordens salvas">{% for o in ordens %}<option value="ordem:{{ o.id }}" {{ 'selected' if ordem == 'ordem:' ~ o.id }}>{{ o.nome }}</option>{% endfor %}</optgroup>{% endif %}
+      </select></label>
+  </form>
+  <button type="button" class="btn" id="btn-arrastar" title="Arraste as linhas para montar a sua ordem">↕ Organizar arrastando</button>
+  <form method="post" action="{{ url_for('ordens') }}" id="form-ordem" class="form-linha">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="tela" value="inicio">
+    <input type="hidden" name="voltar" value="{{ url_for('dashboard') }}#controle">
+    <input type="hidden" name="empresas"><input type="hidden" name="id" value="{{ ordem[6:] if ordem.startswith('ordem:') else '' }}">
+    <input type="hidden" name="nome" value="{% for o in ordens %}{% if ordem == 'ordem:' ~ o.id %}{{ o.nome }}{% endif %}{% endfor %}">
+    <button class="btn" name="acao" value="salvar" data-novo="1" title="Salva a ordem que está na tela com um nome">💾 Salvar como nova ordem</button>
+    {% if ordem.startswith('ordem:') %}
+    <button class="btn" name="acao" value="salvar" title="Grava a ordem da tela nesta ordem salva">Atualizar esta ordem</button>
+    <button class="btn" name="acao" value="renomear" data-renomear="1">Renomear</button>
+    <button class="btn btn-perigo" name="acao" value="excluir" onclick="return confirm('Excluir esta ordem salva?')">Excluir</button>
+    {% endif %}
+  </form>
+  <small class="dica-ordem">A ordem é só sua: não muda a de ninguém. Vale também na tela Empresas.</small>
+</div>
+<input type="hidden" id="csrf-controle" value="{{ csrf() }}">
+<table class="tabela controle" id="tab-controle">
+  <thead><tr><th class="arrasta-col"></th><th>Empresa</th><th>CNPJ</th><th>Cidade</th><th>UF</th><th>Tempo</th><th>Fechamento</th><th>E-mail</th><th title="Cliente avisado no WhatsApp">Whats</th><th>Obs.</th></tr></thead>
+  <tbody>
+  {% for l in controle %}{% set t = l.t %}
+    <tr data-empresa="{{ t.empresa_id }}" data-controle="{{ url_for('controle', empresa_id=t.empresa_id) }}" class="st-{{ t.status }}">
+      <td class="arrasta-col"><span class="alca" title="Arraste">⠿</span></td>
+      <td><a href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}">{{ t.codigo ~ ' · ' if t.codigo }}{{ t.nome }}</a></td>
+      <td class="nowrap"><small>{{ t.cnpj or '' }}</small></td>
+      <td>{{ l.e.cidade or '' }}</td><td>{{ l.e.uf or '' }}</td>
+      <td class="nowrap">{% if t.status == 'concluida' %}{{ t|dur }}{% else %}<span class="st {{ t.status }}">{{ 'pendente' if t.status == 'pendente' else 'em andamento' }}</span>{% if t.iniciado_em %} <small>{{ t|dur }}</small>{% endif %}{% endif %}</td>
+      <td class="nowrap">{% if t.finalizado_em %}{{ t.finalizado_em|dt }}{% else %}<span class="pend">pendente</span>{% endif %}</td>
+      <td class="nowrap celula-email">
+        {% if l.enviado %}<span class="ok-env" title="E-mail enviado">✔ {{ l.enviado|dt }}</span>
+        {% elif l.e.sem_email %}<span class="sem-email">sem e-mail</span> <button type="button" class="link" data-sem-email="0" title="Voltar a cobrar o e-mail desta empresa">desfazer</button>
+        {% else %}<span class="pend">{{ 'rascunho' if l.rascunho else 'não enviado' }}</span>
+          <label class="check mini" title="Fica salvo na empresa para as próximas competências"><input type="checkbox" data-sem-email="1"> sem e-mail para esta empresa</label>{% endif %}
+      </td>
+      <td class="centro"><input type="checkbox" class="whats" {{ 'checked' if l.c.whats }} title="{{ ('Avisado em ' ~ (l.c.whats_em|dt)) if l.c.whats else 'Marcar quando avisar o cliente no WhatsApp' }}"></td>
+      <td><input class="obs-controle {{ 'herdada' if l.c.obs_herdada }}" value="{{ l.c.obs }}" placeholder="—" title="{{ 'Veio da competência anterior. Alterar aqui não muda a anterior.' if l.c.obs_herdada else 'Salva ao sair do campo' }}"></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="10" class="vazio">Nenhuma empresa{{ ' atribuída a você ainda. Fale com o supervisor' if not pode('ver_todas') }}.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
 {% endmacro %}
 
 {% if pedidos %}
@@ -49,6 +101,8 @@
     </tbody>
   </table>
 
+  {{ tabela_controle() }}
+
   {% if pode('ver_logs') %}
   <h2>Atividade recente <small><a href="{{ url_for('logs') }}">ver todos os logs</a></small></h2>
   <table class="tabela compacta">
@@ -64,21 +118,7 @@
   {% if r.total %}<h2>Minhas empresas</h2>{{ cards(r, 'meu') }}{% endif %}
 {% else %}
   {{ cards(r, 'meu') }}
-  <h2>Próximas pendentes <small><a href="{{ url_for('empresas', status='pendentes') }}">ver todas</a></small></h2>
-  <table class="tabela">
-    <thead><tr><th>Cód.</th><th>Empresa</th><th>Status</th><th>Checklist</th><th>Tempo</th></tr></thead>
-    <tbody>
-    {% for t in proximas %}
-      <tr class="clicavel" data-href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}">
-        <td>{{ t.codigo or '' }}</td><td><a href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}">{{ t.nome }}</a></td>
-        <td><span class="st {{ t.status }}">{{ STATUS_TAREFA[t.status] }}</span></td>
-        <td>{{ t.feitos }}/{{ t.n_itens }}</td><td>{{ t|dur }}</td>
-      </tr>
-    {% else %}
-      <tr><td colspan="5" class="vazio">{% if r.total %}Tudo concluído nesta competência. 🎉{% else %}Nenhuma empresa atribuída a você ainda. Fale com o supervisor.{% endif %}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
+  {{ tabela_controle() }}
 {% endif %}
 <div id="dica-grafico" class="dica-grafico" hidden></div>
 <script id="dados-graficos" type="application/json">{{ graficos|tojson }}</script>

@@ -1,6 +1,53 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.10 - 17/12/2026
+------------------------
+- Início: nova tabela por empresa da competência com EMPRESA | CNPJ | Cidade | UF
+  | Tempo (de fechamento, ou pendente) | Data do fechamento (ou pendente) |
+  E-mail | Whats | Obs.
+  - E-mail: mostra se o e-mail já foi enviado nesta competência (com a data), se
+    há rascunho ou se ainda não foi enviado. A opção "sem e-mail para esta
+    empresa" fica salva na empresa e vale para as próximas competências
+    (também está no cadastro da empresa).
+  - Whats: caixinha por competência para marcar que o cliente foi avisado no
+    WhatsApp (salva na hora, com data e quem marcou no log).
+  - Obs.: salva por competência e passa para a próxima; se alterar na próxima,
+    a anterior não muda (a herdada aparece em itálico).
+  - Ordem só sua (não muda a dos outros nem a do administrador): por código,
+    alfabética, ordem de fechamento, pendentes primeiro, ou uma ordem sua:
+    "Organizar arrastando", arraste as linhas e "Salvar como nova ordem" com um
+    nome. Dá para atualizar, renomear e excluir. A mesma ordem pode ser usada na
+    tela Empresas.
+- Cidade e UF no cadastro da empresa (opcionais), também no pedido de alteração
+  de cadastro.
+- Painel do início: a rosca agora mostra o progresso real do checklist (itens
+  feitos de todas as empresas), não só empresas concluídas. Saiu a barra cinza
+  solta embaixo dos cartões, e as barras de cada empresa/pessoa começam todas no
+  mesmo ponto.
+- Tempo: conta só enquanto alguém trabalha na empresa. Sem nenhuma ação por mais
+  de 20 minutos, o tempo para de contar até a próxima ação (antes, uma empresa
+  aberta de um dia para o outro somava as horas do relógio). Os tempos já
+  existentes foram recalculados pelos logs.
+- Rascunho de e-mail direto: se todos os impostos da empresa estão ligados a
+  itens do checklist, ao finalizar o rascunho é gerado na hora com os impostos
+  marcados como Feito, sem perguntar "o que teve". A janela continua aparecendo
+  quando algum imposto não tem item ligado ou falta algum valor.
+- Anexos da empresa: os caminhos com {aaaa}, {mm} e {aa} entre chaves agora são
+  trocados pelo ano/mês da competência (era por isso que o anexo da empresa não
+  entrava). Quando um anexo não é encontrado, o rascunho mostra um aviso em
+  vermelho com o caminho procurado. "Procurar anexos de novo" também procura os
+  anexos por imposto.
+- RBT12: soma só os 12 meses anteriores à competência (em 12/2026: de 12/2025 a
+  11/2026), sem contar em dobro um anexo que foi desmarcado da empresa.
+- Competência digitada: no topo, digite MM/AAAA (ex.: 11/2026 ou 112026) e
+  Enter; as setas ◀ ▶ vão para o mês anterior/seguinte.
+- Backup em Excel (.xlsx) de qualquer competência, no menu "Backup": uma
+  planilha de resumo e uma planilha por empresa (cadastro, status, tempo,
+  checklist com quem marcou, faturamento do Simples, e-mails, WhatsApp, obs. e
+  histórico para quem vê o log). O administrador baixa todas as empresas; cada
+  usuário baixa só as suas. Saiu o "Baixar backup" do arquivo .db.
+
 Versão 1.9 - 16/12/2026
 -----------------------
 - Início interativo: clique em qualquer cartão (pendentes, concluídas, em
