@@ -61,7 +61,7 @@ Versão 1.13 - 17/12/2026
   mensagens prontas, configuração e assinatura), com todas as variáveis.
 - Configuração de e-mail e mensagens prontas: Cc e Cco um abaixo do outro e
   e-mail condicional. Clique dentro de um endereço e em "Tornar condicional":
-  fica "carlos@empresa.com [DIFAL]" e esse endereço só recebe quando o DIFAL
+  fica "exemplo@email.com [DIFAL]" e esse endereço só recebe quando o DIFAL
   estiver no e-mail. "Remover condição" volta ao normal.
 - Empresa sem movimento (Simples com DAS e faturamento zerados e nenhum
   imposto ou retenção marcado no checklist) não gera rascunho ao finalizar,

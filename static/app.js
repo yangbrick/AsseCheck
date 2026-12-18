@@ -540,7 +540,7 @@ document.addEventListener('click', function (e) {
 })();
 
 
-// v1.13: e-mail condicional no Cc/Cco ("carlos@empresa.com [DIFAL]")
+// v1.13: e-mail condicional no Cc/Cco ("exemplo@email.com [DIFAL]")
 window.icone = function (n) {
   return '<svg class="ic" aria-hidden="true"><use href="/static/icones.svg#' + n + '"/></svg>';
 };
@@ -604,7 +604,7 @@ window.icone = function (n) {
       b.addEventListener('click', function () {
         var lista = enderecosMarcados();
         if (!lista.length) {
-          alert('Selecione com o mouse (ou clique dentro de) o endereço de e-mail, ex.: carlos@empresa.com, e clique de novo.');
+          alert('Selecione com o mouse (ou clique dentro de) o endereço de e-mail, ex.: exemplo@email.com, e clique de novo.');
           return;
         }
         if (b.dataset.cc === 'remover') { aplica(lista, function (x) { return x.email; }); return; }

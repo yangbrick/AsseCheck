@@ -54,7 +54,7 @@
       <label>Senha<input name="smtp_senha" type="password" placeholder="{{ 'guardada (vazio = manter)' if g.user.smtp_senha else '' }}" autocomplete="new-password"></label>
     </div>
     <div class="form-linha">
-      <label>E-mail do remetente<input name="email_remetente" value="{{ g.user.email_remetente or '' }}" placeholder="voce@assebel.com.br"></label>
+      <label>E-mail do remetente<input name="email_remetente" value="{{ g.user.email_remetente or '' }}" placeholder="exemplo@email.com"></label>
       <label>Nome do remetente<input name="email_nome" value="{{ g.user.email_nome or '' }}" placeholder="{{ g.user.nome }}"></label>
     </div>
     <p><small>No Gmail e no Outlook/Microsoft 365 normalmente é preciso criar uma "senha de app".</small></p>
