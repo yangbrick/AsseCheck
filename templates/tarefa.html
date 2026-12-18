@@ -15,6 +15,23 @@
   <span>Checklist: <strong id="progresso">{{ tf.feitos if tf else 0 }}/{{ tf.n_itens if tf else itens|length }}</strong></span>
 </div>
 
+{% if s and s.sem_anexos %}
+<div class="aviso erro aviso-anexo">{{ ic('aviso') }} <strong>Empresa sem anexo do Simples configurado.</strong>
+  Ela precisa ser parametrizada nas configurações da empresa (marcar em qual anexo fatura) para calcular faturamento, RBT12 e alíquota.
+  {% if pode_editar_empresa(emp.id) %}<a class="btn primario" href="{{ url_for('admin_empresa', eid=emp.id) }}#simples">{{ ic('abre') }} Abrir configurações da empresa</a>
+  {% else %}<a class="btn" href="{{ url_for('pedir_cadastro', empresa_id=emp.id) }}">Pedir a configuração a um supervisor</a>{% endif %}
+</div>
+<dialog class="janela" id="janela-anexo">
+  <h2>Configure esta empresa <button type="button" class="fechar" onclick="this.closest('dialog').close()">{{ ic('fechar') }}</button></h2>
+  <p><strong>{{ emp.nome }}</strong> não tem o anexo do Simples Nacional configurado. Ela precisa ser parametrizada nas configurações antes de calcular faturamento, RBT12 e alíquota.</p>
+  <div class="acoes">
+    {% if pode_editar_empresa(emp.id) %}<a class="btn primario" href="{{ url_for('admin_empresa', eid=emp.id) }}#simples">{{ ic('abre') }} Ir para as configurações da empresa</a>
+    {% else %}<a class="btn primario" href="{{ url_for('pedir_cadastro', empresa_id=emp.id) }}">Pedir a configuração a um supervisor</a>{% endif %}
+    <button type="button" class="btn" onclick="this.closest('dialog').close()">Agora não</button>
+  </div>
+</dialog>
+<script>(function(){var d=document.getElementById('janela-anexo');if(d&&d.showModal)d.showModal();})();</script>
+{% endif %}
 {% set enviados = emails_t|selectattr('status', 'equalto', 'enviado')|list %}
 {% if enviados and t.status != 'concluida' %}
 <div class="aviso info">{{ ic('envelope') }} Atenção: o e-mail desta competência já foi enviado ao cliente
