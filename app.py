@@ -37,7 +37,7 @@ import unicodedata
 import simples
 import guias as guias_mod
 
-VERSION = "1.14"
+VERSION = "1.15"
 
 
 # --------------------------------------------------------------------------
@@ -1410,7 +1410,7 @@ def tarefa(empresa_id):
         "WHERE p.tarefa_id=? ORDER BY p.id DESC", (t["id"],)).fetchall()
     if anexos_de(emp):
         painel = painel_simples(emp, t)
-    elif "simples" in (emp["regime"] or "").lower():
+    elif precisa_anexo(emp):
         painel = {"sem_anexos": True}  # balão pede para marcar os anexos
     else:
         painel = None
@@ -1460,6 +1460,12 @@ def marcar(empresa_id):
 # --------------------------------------------------------------------------
 def anexos_de(e):
     return [a for a in (e["anexos"] or "").split(",") if a in simples.ANEXOS]
+
+
+def precisa_anexo(e):
+    """Simples (ou regime em branco) sem anexo marcado: precisa ser parametrizada no cadastro."""
+    reg = (e["regime"] or "").strip().lower()
+    return not anexos_de(e) and (not reg or "simples" in reg)
 
 
 def anexos_do_form():

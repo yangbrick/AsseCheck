@@ -361,3 +361,12 @@ form.comp .passo:hover { background: rgba(255,255,255,.3); }
 .sugestoes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; padding: 8px; background: #fff; border: 1px solid #d5dde8; border-radius: 8px; box-shadow: 0 6px 18px rgba(15, 35, 60, .12); }
 .sugestoes small { width: 100%; color: var(--cinza); }
 .dica { margin: 2px 0 6px; color: var(--cinza); }
+
+/* v1.15: ordenar listas pelo título da coluna */
+th.ordenavel { cursor: pointer; user-select: none; white-space: nowrap; }
+th.ordenavel:hover { color: var(--azul); }
+th.ordenavel::after { content: '\2195'; margin-left: 4px; font-size: 11px; opacity: .3; }
+th.ordenavel.ordem-asc::after { content: '\25B2'; opacity: .9; }
+th.ordenavel.ordem-desc::after { content: '\25BC'; opacity: .9; }
+.aviso-anexo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.aviso-anexo .btn { margin-left: auto; }

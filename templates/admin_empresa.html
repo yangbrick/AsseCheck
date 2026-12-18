@@ -32,7 +32,7 @@
     {% endfor %}
     </div>
   </fieldset>
-  <fieldset><legend>Simples Nacional</legend>
+  <fieldset id="simples"><legend>Simples Nacional</legend>
     <small>Marque o(s) anexo(s) em que a empresa fatura. Com anexo marcado, a tela da empresa mostra o balão de faturamento, RBT12 e alíquota.</small>
     {% for a, nome in ANEXOS.items() %}<label class="check"><input type="checkbox" name="anexos" value="{{ a }}" {{ 'checked' if a in anexos_e }}> {{ nome }}</label>{% endfor %}
     <label class="check"><input type="checkbox" name="exportacao" {{ 'checked' if e.exportacao }}> Tem receita de exportação</label>

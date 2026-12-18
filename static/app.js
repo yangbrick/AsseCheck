@@ -760,3 +760,81 @@ window.icone = function (n) {
     if (!confirm(txt)) ev.preventDefault();
   });
 })();
+
+
+// v1.15: qualquer lista ordena clicando no título da coluna (A→Z, Z→A, volta à ordem original)
+(function () {
+  function valorCelula(td) {
+    if (!td) return '';
+    var c = td.querySelector('select, input:not([type=hidden]), textarea');
+    if (c) return c.type === 'checkbox' ? (c.checked ? '1' : '0') : (c.value || '');
+    return td.textContent.replace(/\s+/g, ' ').trim();
+  }
+  function chave(txt) {
+    var t = (txt || '').trim(), m;
+    if (!t || t === '—' || t === '-') return null;
+    if ((m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\D+(\d{2}):(\d{2}))?/)))
+      return +(m[3] + m[2] + m[1] + (m[4] || '00') + (m[5] || '00'));
+    if ((m = t.match(/^(\d{2})\/(\d{4})$/))) return +(m[2] + m[1]);
+    if ((m = t.match(/^(?:(\d+)d\s*)?(?:(\d+)h\s*)?(\d+)min$/)))
+      return (+(m[1] || 0)) * 1440 + (+(m[2] || 0)) * 60 + (+m[3]);
+    if (/^-?(R\$\s*)?\d{1,3}(\.\d{3})*(,\d+)?\s*%?$/.test(t) || /^-?\d+(,\d+)?\s*%?$/.test(t))
+      return parseFloat(t.replace(/R\$|\s|%|\./g, '').replace(',', '.'));
+    return t;
+  }
+  function compara(a, b) {
+    if (a === null && b === null) return 0;
+    if (a === null) return 1;
+    if (b === null) return -1;
+    if (typeof a === 'number' && typeof b === 'number') return a - b;
+    return String(a).localeCompare(String(b), 'pt-BR', { numeric: true, sensitivity: 'base' });
+  }
+  document.querySelectorAll('table.tabela').forEach(function (tab, ti) {
+    if (tab.classList.contains('checklist') || tab.classList.contains('sem-ordenar')) return;
+    var corpo = tab.tBodies[0], cab = tab.tHead;
+    if (!corpo || !cab || !cab.rows.length) return;
+    var linhas = Array.prototype.slice.call(corpo.rows);
+    if (linhas.length < 2) return;
+    if (corpo.querySelector('td[colspan], th[colspan]')) return;  // tabela com linhas de grupo
+    linhas.forEach(function (tr, i) { tr.dataset.ordemOrig = i; });
+    var memoria = tab.id !== 'tab-controle' && window.localStorage;
+    var chaveMem = 'ordem:' + location.pathname + ':' + ti;
+    var ths = Array.prototype.slice.call(cab.rows[0].cells);
+    function ordena(col, dir, guardar) {
+      ths.forEach(function (th) { th.classList.remove('ordem-asc', 'ordem-desc'); });
+      var rows = Array.prototype.slice.call(corpo.rows);
+      if (!dir) {
+        rows.sort(function (a, b) { return a.dataset.ordemOrig - b.dataset.ordemOrig; });
+      } else {
+        ths[col].classList.add(dir === 'asc' ? 'ordem-asc' : 'ordem-desc');
+        var k = rows.map(function (tr) { return { tr: tr, k: chave(valorCelula(tr.cells[col])) }; });
+        k.sort(function (a, b) {
+          var r = compara(a.k, b.k);
+          if (a.k !== null && b.k !== null && dir === 'desc') r = -r;
+          return r || (a.tr.dataset.ordemOrig - b.tr.dataset.ordemOrig);
+        });
+        rows = k.map(function (x) { return x.tr; });
+      }
+      rows.forEach(function (tr) { corpo.appendChild(tr); });
+      if (guardar && memoria) {
+        try { if (dir) localStorage.setItem(chaveMem, JSON.stringify({ c: col, d: dir })); else localStorage.removeItem(chaveMem); } catch (e) {}
+      }
+    }
+    ths.forEach(function (th, col) {
+      if (th.classList.contains('chk') || th.classList.contains('arrasta-col') || th.querySelector('input') || !th.textContent.trim()) return;
+      th.classList.add('ordenavel');
+      th.title = (th.title ? th.title + ' · ' : '') + 'Clique para ordenar (A→Z / Z→A)';
+      th.addEventListener('click', function (e) {
+        if (e.target.closest('input, button, a, select')) return;
+        var dir = th.classList.contains('ordem-asc') ? 'desc' : th.classList.contains('ordem-desc') ? '' : 'asc';
+        ordena(col, dir, true);
+      });
+    });
+    if (memoria) {
+      try {
+        var s = JSON.parse(localStorage.getItem(chaveMem) || 'null');
+        if (s && ths[s.c] && ths[s.c].classList.contains('ordenavel')) ordena(s.c, s.d, false);
+      } catch (e) {}
+    }
+  });
+})();

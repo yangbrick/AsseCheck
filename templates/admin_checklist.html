@@ -33,7 +33,7 @@ Empresas que tiverem editado ou removido um item continuam com a versão delas.<
 <h2>Itens de {{ modelo.nome }}</h2>
 <form method="post">
   <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="modelo" value="{{ modelo.id }}">
-  <table class="tabela">
+  <table class="tabela sem-ordenar">
     <thead><tr><th class="n">Ordem</th><th>Grupo</th><th>Descrição</th><th title="Marcando este item como Feito, a linha condicional com este nome já vem marcada no e-mail">Imposto no e-mail</th><th>Link <small>(site ou pasta)</small></th><th>Texto do link</th><th>Ativo</th></tr></thead>
     <tbody>
     {% for it in itens %}

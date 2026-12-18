@@ -1,6 +1,22 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.15 - 18/12/2026
+------------------------
+- Todas as listas ordenam clicando no título da coluna (Empresa, Cód., CNPJ,
+  Regime, Responsáveis, datas, tempo...): 1º clique A→Z, 2º Z→A, 3º volta à
+  ordem original. A setinha no título mostra a ordem usada. Cada tela lembra
+  a última ordem escolhida neste computador. Códigos, datas e tempos ordenam
+  como número/data (2 vem antes de 10). Na tabela do início a ordem por
+  clique não fica gravada (lá continua valendo a ordem salva arrastando).
+  O checklist da empresa e a lista de itens do modelo não mudam de ordem.
+- Empresa do Simples (ou com regime em branco) sem anexo configurado: ao
+  abrir o checklist aparece uma janela avisando que ela precisa ser
+  parametrizada, com o botão "Ir para as configurações da empresa", que abre
+  o cadastro dela direto na parte do Simples Nacional. O aviso também fica
+  no alto da tela. Quem não pode editar o cadastro vê o botão para pedir a
+  configuração a um supervisor. Empresas do Lucro não recebem o aviso.
+
 Versão 1.14 - 17/12/2026
 ------------------------
 - Conta de e-mail de cada pessoa: em Minhas mensagens, botão "Servidor de
