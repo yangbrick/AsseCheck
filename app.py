@@ -344,6 +344,11 @@ def init_db():
     add_cols("emails", ["para_sugerido TEXT"])
     # v1.16: rascunho refeito ao abrir enquanto ninguém editou; campos novos da empresa; observações gerais
     add_cols("emails", ["editado INTEGER NOT NULL DEFAULT 1", "extras TEXT", "montado_em TEXT"])
+    if not con.execute("SELECT 1 FROM config WHERE chave='rascunhos_v1161'").fetchone():
+        # rascunhos de antes da 1.16 que nunca foram salvos por ninguém contam como não editados
+        con.execute("UPDATE emails SET editado=0 WHERE status<>'enviado' AND COALESCE(atualizado_em,'')=COALESCE(criado_em,'') "
+                    "AND COALESCE(atualizado_por,0)=COALESCE(criado_por,0)")
+        con.execute("INSERT INTO config(chave, valor) VALUES('rascunhos_v1161', ?)", (agora(),))
     add_cols("empresas", ["certificado TEXT", "pasta_notas TEXT"])
     con.execute("CREATE TABLE IF NOT EXISTS empresa_obs("
                 "id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE, "
@@ -2379,7 +2384,8 @@ def limpa_html(h):
 
 def cumprimento(quando=None):
     h = (quando or datetime.now()).hour
-    return "Bom dia" if 5 <= h < 12 else ("Boa tarde" if 12 <= h < 18 else "Boa noite")
+    # 00:00-11:59 Bom dia, 12:00-17:59 Boa tarde, 18:00-23:59 Boa noite
+    return "Bom dia" if h < 12 else ("Boa tarde" if h < 18 else "Boa noite")
 
 
 def vencimento_das(comp):
@@ -2814,7 +2820,9 @@ def monta_rascunho(t, emp, marcadas=None, extras=None):
     vv, avisos_venc = vencimentos_das_guias(anexos, t["competencia"])
     manuais = {k.lower() for k in (extras or {}) if (extras or {})[k]}
     v.update({k: x for k, x in vv.items() if k not in manuais})
-    v_sem_envio = {k: x for k, x in v.items() if k not in VARS_NO_ENVIO}
+    # v1.16: o rascunho é refeito a cada abertura, então {cumprimento}, {data_envio} e {hora_envio} já entram
+    # com o horário de agora (e são conferidos de novo na hora do envio, se ficarem no texto)
+    v_sem_envio = dict(v, **vars_envio())
     for a in avisos_venc:
         flash("Vencimento: " + a, "erro")
     # linhas condicionais: comparadas pela mesma chave (DIFAL == difal)
@@ -3095,6 +3103,7 @@ def gerar_email(empresa_id):
         return redirect(url_for("email_editar", eid=ja[0]))
     eid = rascunho_direto(t, emp)
     db().commit()
+    session["recem_gerado"] = eid
     flash("Rascunho gerado pelos impostos marcados no checklist.", "ok")
     return redirect(url_for("email_editar", eid=eid))
 
@@ -3226,8 +3235,7 @@ def email_editar(eid):
         return redirect(url_for("email_editar", eid=eid))
     # v1.16: rascunho que ninguém editou é refeito a cada abertura (pega mudanças da configuração de e-mail)
     if m["status"] != "enviado" and not m["editado"] and comp_fechada(m["competencia"]) is None:
-        montado = parse_dt(m["montado_em"]) if m["montado_em"] else None
-        if montado is None or (datetime.now() - montado).total_seconds() > 15:
+        if not session.pop("recem_gerado", None) == eid:  # acabou de ser gerado: não refaz de novo
             if remonta_rascunho(m):
                 db().commit()
                 m = email_ou_404(eid)
@@ -3240,6 +3248,7 @@ def email_editar(eid):
     v = {k: x for k, x in variaveis_email(emp, m["competencia"], t).items() if k not in VARS_NO_ENVIO}
     vv, avisos_venc = vencimentos_das_guias(anexos, m["competencia"])
     v.update(vv)
+    v.update(vars_envio())
     chaves_m = {chave_cond(r[0]) for r in db().execute("SELECT nome FROM tarefa_condicoes WHERE tarefa_id=?",
                                                         (m["tarefa_id"] or 0,))}
     sem_venc = sorted(set(re.findall(r"\{vencto\w*\}", (m["assunto"] or "") + (m["corpo"] or ""), re.I))) \

@@ -19,9 +19,13 @@ Versão 1.16 - 18/12/2026
 - Rascunhos: a lista mostra a competência e a data de criação de cada um.
   Se houver rascunhos de outras competências, aparece um aviso com quantos
   são e o link para ver todos (o número do menu E-mails soma todas).
-- {cumprimento}, {data_envio} e {hora_envio} aparecem no editor como texto,
-  iguais às outras variáveis (sem a caixinha azul). Continuam virando Bom
-  dia/Boa tarde/Boa noite, data e hora na hora do envio.
+- {cumprimento} vira "Bom dia" (00:00 a 11:59), "Boa tarde" (12:00 a 17:59)
+  ou "Boa noite" (18:00 a 23:59). Como o rascunho não editado é refeito
+  toda vez que é aberto, ele já aparece com o cumprimento da hora (e a data
+  e hora de {data_envio}/{hora_envio}), sem a caixinha azul. Se a variável
+  ficar no texto (ex.: digitada num rascunho editado), é trocada no envio.
+  Rascunhos de antes da 1.16 que nunca foram salvos também passam a ser
+  refeitos ao abrir.
 - E-mail da empresa (Para) condicional, como o Cc: no cadastro da empresa,
   "Tornar condicional" deixa o endereço assim: exemplo@email.com [DIFAL], e
   ele só entra no Para quando o DIFAL estiver no e-mail. A condição é
