@@ -40,6 +40,17 @@
   <div class="calc-tit">Conferência pela pasta de notas</div>
   {% if n.erro or not n.existe %}
   <p><small>Pasta de notas não encontrada: {{ n.pasta }}{{ ' (' ~ n.erro ~ ')' if n.erro }}</small></p>
+  {% elif n.pasta_suspeita %}
+  <div class="pasta-suspeita">
+    <p>{{ ic('aviso') }} <strong>A pasta de notas configurada está correta?</strong><br>
+      <small>Caminho: <b>{{ n.pasta }}</b><br>
+      A pasta {{ n.pasta_suspeita.caminho }} tem {{ n.pasta_suspeita.qtd }} subpastas. Parece a pasta de várias empresas ou de vários meses, então os relatórios ainda não foram lidos.</small></p>
+    <a class="btn" href="{{ url_for('admin_empresa', eid=emp.id) }}#pastas">Corrigir pasta</a>
+    <form method="post" action="{{ url_for('confirmar_pasta_notas', empresa_id=emp.id) }}" style="display:inline">
+      <input type="hidden" name="_csrf" value="{{ csrf() }}">
+      <button class="btn">Sim, está correta</button>
+    </form>
+  </div>
   {% elif not n.tem_algum %}
   <p><small>Nenhum relatório de saídas, NFC-e ou NFS-e prestados desta competência na pasta.</small></p>
   {% else %}
@@ -55,6 +66,22 @@
     {% if s.exportacao %}mercado interno informado R$ {{ s.receita_int_mes|brl }} × relatórios R$ {{ n.total_interno|brl }}{% if n.dif_ext %}; exportação informada R$ {{ s.receita_ext_mes|brl }} × relatórios R$ {{ n.exterior|brl }}{% endif %}
     {% else %}informado R$ {{ s.receita_mes|brl }} × relatórios R$ {{ n.total|brl }} (diferença R$ {{ n.dif_int|brl }}){% endif %}.</p>{% endif %}
   {% endif %}
+  {% if n.entradas %}
+  <div class="conf-entradas">
+    <p>{{ ic('aviso') }} <strong>{{ n.entradas|length }} nota(s) de entrada (E) emitidas pela empresa, fora da soma: R$ {{ n.entradas_total|brl }}</strong></p>
+    <details><summary><small>Ver notas de entrada</small></summary>
+      <table>{% for e in n.entradas %}<tr><td><small>{{ e.tipo }} {{ e.numero }}{{ ' série ' ~ e.serie if e.serie }}{{ ' · ' ~ e.data if e.data }}</small></td><td><small>R$ {{ e.valor|brl }}</small></td></tr>{% endfor %}</table>
+    </details>
+  </div>
+  {% endif %}
+  {% if n.pulados %}
+  <div class="conf-pulados">
+    <p>{{ ic('aviso') }} <strong>Números de nota pulados na sequência do mês</strong> <small>(podem ser canceladas ou inutilizadas)</small></p>
+    <ul>{% for p in n.pulados %}<li><small><b>{{ p.tipo }}{{ ' série ' ~ p.serie if p.serie }}</b> ({{ p.qtd }}): {{ p.faixas[:60]|join(', ') }}{{ ' …' if p.faixas|length > 60 }}</small></li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+  {% for a in n.avisos %}<p class="conf-dif"><small>{{ a }}</small></p>{% endfor %}
+  {% if n.tem_algum %}<p class="conf-origem"><small>{{ ic('aviso') }} Valor puxado da pasta de notas. Pode conter erros no caso de notas retroativas.</small></p>{% endif %}
   {% if n.arquivos %}
   <details><summary><small>Arquivos lidos ({{ n.arquivos|length }})</small></summary>
     <ul class="conf-arquivos">{% for a in n.arquivos %}<li><small><b>{{ a.nome }}</b>{{ ' · ' ~ a.tipo if a.tipo }}{% if a.valor is not none %} · R$ {{ a.valor|brl }}{% endif %}{{ ' · ' ~ a.obs if a.obs }}</small></li>{% endfor %}</ul>

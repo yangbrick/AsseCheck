@@ -420,3 +420,10 @@ th.ordenavel.ordem-desc::after { content: '\25BC'; opacity: .9; }
 .retro-info { color: #8a5a00; }
 .retro-neutro { color: #666; }
 .aviso table.tabela { background: #fff; margin: 6px 0; }
+/* v1.18: conferência pela pasta de notas */
+.pasta-suspeita { background: #fff4e5; border: 1px solid #f0b45a; border-radius: 6px; padding: 6px 8px; margin: 4px 0; }
+.pasta-suspeita .btn { margin: 4px 4px 0 0; }
+.conf-entradas, .conf-pulados { background: #fff4e5; border-left: 3px solid #e08a00; padding: 4px 8px; margin: 6px 0; }
+.conf-entradas p, .conf-pulados p { margin: 2px 0; color: #8a4b00; }
+.conf-pulados ul { margin: 2px 0 2px 16px; padding: 0; }
+.conf-origem { color: #666; margin: 4px 0; }

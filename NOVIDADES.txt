@@ -1,6 +1,29 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.18 - 18/12/2026
+------------------------
+Tudo na conferência do faturamento pela pasta de notas (balão do Simples):
+- Notas de entrada (E): continuam fora da soma, mas agora aparecem num aviso
+  destacado com a lista das notas e o total. Antes eram puladas sem aviso.
+  Saídas de RS continuam somando só a situação N; SC só "Autorizado".
+- Números pulados: o AsseCheck olha a numeração das notas do mês e lista os
+  números que faltam na sequência, separados por NF-e, NFC-e e NFS-e e por
+  série (ex.: "NFC-e série 1 (3): 261 a 262, 264"). Pode ser nota cancelada
+  ou inutilizada; em RS aparece mais, porque o relatório não traz canceladas.
+- NFS-e: se houver mais de um relatório da mesma empresa e mês, vale o que
+  entrou na pasta por último (data de criação do arquivo). Os outros
+  aparecem na lista de arquivos como ignorados.
+- Aviso fixo: "Valor puxado da pasta de notas. Pode conter erros no caso de
+  notas retroativas."
+- Subpastas: a busca vai no máximo 3 níveis abaixo da pasta informada, com
+  limite maior de arquivos (3000).
+- Pasta suspeita: se alguma pasta tiver mais de 15 subpastas, o AsseCheck
+  não lê os relatórios e pergunta se a pasta configurada está correta,
+  mostrando o caminho, com os botões "Corrigir pasta" (abre o cadastro da
+  empresa) e "Sim, está correta". A confirmação fica guardada na empresa e
+  só pergunta de novo se o caminho mudar.
+
 Versão 1.17 - 18/12/2026
 ------------------------
 - Emprestar empresas (férias etc.): Cadastros > Empréstimos de empresas,

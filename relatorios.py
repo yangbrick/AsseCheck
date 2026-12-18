@@ -1,4 +1,4 @@
-"""Leitura dos relatórios de notas da pasta de notas da empresa (v1.17).
+"""Leitura dos relatórios de notas da pasta de notas da empresa (v1.17; v1.18: entradas, numeração, subpastas).
 
 Tipos reconhecidos (pelos exemplos do escritório):
   - Saídas NF-e (mod. 55) e NFC-e (mod. 65), layout RS: .txt separado por ";" com cabeçalho "dt_Emit;...".
@@ -15,7 +15,9 @@ import re
 from datetime import date, datetime
 
 EXTENSOES = (".txt", ".csv", ".xlsx", ".pdf")
-MAX_ARQUIVOS = 400
+MAX_ARQUIVOS = 3000
+MAX_NIVEIS = 3          # v1.18: pasta informada + até 3 níveis de subpastas
+MAX_SUBPASTAS = 15      # v1.18: mais que isso numa pasta = perguntar se a pasta configurada está certa
 MAX_BYTES = 30 * 1024 * 1024
 
 
@@ -66,7 +68,7 @@ def sim(v):
 
 def _rel(arquivo, tipo, layout, cnpj=None, comp=None, nome=None):
     return {"arquivo": arquivo, "tipo": tipo, "layout": layout, "cnpj": digitos(cnpj) or None, "competencia": comp,
-            "nome": nome, "total": 0.0, "exterior": 0.0, "notas": [], "avisos": []}
+            "nome": nome, "total": 0.0, "exterior": 0.0, "notas": [], "avisos": [], "entradas": [], "numeros": []}
 
 
 # --------------------------------------------------------------------------
@@ -95,8 +97,7 @@ def ler_txt_rs(caminho, texto):
         def g(k):
             i = ic[k]
             return p[i].strip() if i is not None and i < len(p) else ""
-        if ic["es"] is not None and g("es").upper() not in ("S", ""):
-            continue  # entradas não são faturamento
+        es = g("es").upper() if ic["es"] is not None else "S"
         mod = g("mod")
         tipo = "nfce" if mod == "65" else "saidas" if mod == "55" else None
         if tipo is None:
@@ -109,7 +110,13 @@ def ler_txt_rs(caminho, texto):
             r["_outras"] = {}
         sit = g("sit").upper()
         v = valor(g("total")) or 0.0
-        nota = {"numero": g("num"), "serie": g("serie"), "chave": g("chave"), "valor": v, "situacao": sit}
+        nota = {"numero": g("num"), "serie": g("serie"), "chave": g("chave"), "valor": v, "situacao": sit,
+                "data": g("data")}
+        r["numeros"].append((g("serie"), g("num")))
+        if es not in ("S", ""):  # v1.18: entrada não é faturamento, mas aparece num aviso
+            if sit == "N":
+                r["entradas"].append(nota)
+            continue
         if sit == "N":
             r["notas"].append(nota)
             r["total"] += v
@@ -160,8 +167,6 @@ def ler_xlsx_sc(caminho, linhas):
         if _vazia(lin):
             continue
         es = str(g(lin, "tipodeoperacaoentradaousaida") or "S").strip().upper()
-        if es not in ("S", ""):
-            continue
         mod = str(g(lin, "modelodocumento") or "").strip()
         tipo = "nfce" if mod == "65" else "saidas" if mod == "55" else None
         if tipo is None:
@@ -175,9 +180,18 @@ def ler_xlsx_sc(caminho, linhas):
             r["_outras"] = {}
         sit = str(g(lin, "situacao") or "").strip()
         num = g(lin, "numerodocumento")
+        serie = g(lin, "seriedocumento")
+        serie = str(int(serie)) if isinstance(serie, float) and serie.is_integer() else str(serie or "").strip()
+        dt = g(lin, "dataemissao")
         nota = {"numero": str(int(num)) if isinstance(num, float) and num.is_integer() else str(num or ""),
                 "chave": str(g(lin, "chaveacesso") or ""), "valor": valor(g(lin, "valortotalnota")) or 0.0,
-                "situacao": sit}
+                "situacao": sit, "serie": serie,
+                "data": dt.strftime("%d/%m/%Y") if isinstance(dt, (datetime, date)) else str(dt or "")}
+        r["numeros"].append((serie, nota["numero"]))
+        if es not in ("S", ""):  # v1.18: entrada não é faturamento, mas aparece num aviso
+            if sit.lower() in ("autorizado", "autorizada"):
+                r["entradas"].append(nota)
+            continue
         if sit.lower() in ("autorizado", "autorizada"):
             r["notas"].append(nota)
             r["total"] += nota["valor"]
@@ -407,10 +421,29 @@ def ler_arquivo(caminho):
     return res
 
 
-def arquivos_da_pasta(pasta):
-    out = []
+def subpastas_demais(pasta):
+    """v1.18: primeira pasta (até MAX_NIVEIS abaixo da informada) com mais de MAX_SUBPASTAS subpastas.
+    Devolve (caminho, quantidade) ou None."""
+    for raiz, dirs, _ in _walk(pasta):
+        if len(dirs) > MAX_SUBPASTAS:
+            return raiz, len(dirs)
+    return None
+
+
+def _walk(pasta):
+    base = os.path.normpath(pasta).rstrip("\\/").count(os.sep)
     for raiz, dirs, nomes in os.walk(pasta):
+        nivel = os.path.normpath(raiz).count(os.sep) - base
         dirs.sort()
+        yield raiz, list(dirs), nomes
+        if nivel >= MAX_NIVEIS:
+            dirs[:] = []  # não desce mais
+
+
+def arquivos_da_pasta(pasta):
+    """Arquivos de relatório na pasta e em até MAX_NIVEIS níveis de subpastas."""
+    out = []
+    for raiz, _, nomes in _walk(pasta):
         for n in sorted(nomes):
             if n.lower().endswith(EXTENSOES) and not n.startswith("~$"):
                 out.append(os.path.join(raiz, n))
@@ -419,25 +452,66 @@ def arquivos_da_pasta(pasta):
     return out
 
 
+def data_adicao(caminho):
+    """v1.18: quando o arquivo entrou na pasta (no Windows, a data de criação, que muda ao copiar/baixar)."""
+    try:
+        st = os.stat(caminho)
+    except OSError:
+        return 0
+    nasc = getattr(st, "st_birthtime", None)
+    if nasc:
+        return nasc
+    return st.st_ctime if os.name == "nt" else st.st_mtime
+
+
+def _numero_int(n):
+    d = digitos(n)
+    return int(d) if d and len(d) <= 12 else None
+
+
+def faixas_puladas(numeros):
+    """v1.18: números que faltam entre o menor e o maior, agrupados em faixas ("105", "110 a 112")."""
+    ns = sorted({x for x in (_numero_int(n) for n in numeros) if x is not None})
+    faixas, total = [], 0
+    for a, b in zip(ns, ns[1:]):
+        if b - a > 1:
+            ini, fim = a + 1, b - 1
+            total += fim - ini + 1
+            faixas.append(str(ini) if ini == fim else f"{ini} a {fim}")
+    return faixas, total
+
+
 NOMES_TIPO = {"saidas": "Saídas (NF-e)", "nfce": "NFC-e de saídas", "nfse": "Serviços prestados (NFS-e)",
               "nfse_tomados": "Serviços tomados (NFS-e)", "retroativas": "NFS-e retroativas", "erro": "Erro"}
 
 
-def conferir_pasta(pasta, cnpj, comp):
+def conferir_pasta(pasta, cnpj, comp, pasta_confirmada=False):
     """Soma o faturamento da empresa (`cnpj`) na competência (`comp` AAAA-MM) pelos relatórios da pasta.
-    Saídas e NFC-e: total das notas normais/autorizadas (sem repetir a mesma chave em dois arquivos).
+    Saídas e NFC-e: total das notas normais/autorizadas de saída (sem repetir a mesma chave em dois arquivos).
     NFS-e prestados: "VALOR DOS SERVIÇOS" (já sem canceladas e sem exterior) + "Valor dos serviços para o exterior".
-    Se o mesmo relatório de NFS-e estiver em .xlsx e em .pdf, conta só um (o .xlsx)."""
+    v1.18: se houver mais de um relatório de NFS-e da empresa na competência, vale o que entrou na pasta por último;
+    notas de entrada (E) ficam fora e são listadas; números pulados na sequência são listados; busca só até
+    MAX_NIVEIS níveis de subpastas e, se alguma tiver mais de MAX_SUBPASTAS subpastas, não lê nada até a pasta ser
+    confirmada (`pasta_confirmada`)."""
     cnpj = digitos(cnpj)
     res = {"pasta": pasta, "existe": bool(pasta) and os.path.isdir(pasta), "arquivos": [], "saidas": 0.0, "nfce": 0.0,
            "nfse": 0.0, "exterior": 0.0, "total_interno": 0.0, "total": 0.0, "avisos": [], "nfse_numeros": set(),
-           "tem_nfse": False, "tem_algum": False}
+           "tem_nfse": False, "tem_algum": False, "entradas": [], "entradas_total": 0.0, "pulados": [],
+           "pasta_suspeita": None}
     if not res["existe"]:
         return res
-    chaves = set()
-    nfse_vistos = {}
-    # .xlsx antes de .pdf: se o mesmo relatório de NFS-e estiver nos dois, vale o .xlsx
-    for caminho in sorted(arquivos_da_pasta(pasta), key=lambda c: (c.lower().endswith(".pdf"), c.lower())):
+    if not pasta_confirmada:
+        sus = subpastas_demais(pasta)
+        if sus:
+            res["pasta_suspeita"] = {"caminho": sus[0], "qtd": sus[1]}
+            return res
+    chaves, chaves_ent = set(), set()
+    numeros = {}      # (tipo, série) -> números vistos nos relatórios de saídas/NFC-e
+    nfse_cands = []   # (data de entrada na pasta, é pdf, nome, relatório, item)
+    arquivos = arquivos_da_pasta(pasta)
+    if len(arquivos) >= MAX_ARQUIVOS:
+        res["avisos"].append(f"A pasta tem mais de {MAX_ARQUIVOS} arquivos de relatório: só os primeiros foram lidos.")
+    for caminho in sorted(arquivos, key=lambda c: c.lower()):
         nome = os.path.relpath(caminho, pasta)
         rels = ler_arquivo(caminho)
         if rels is None:
@@ -458,6 +532,8 @@ def conferir_pasta(pasta, cnpj, comp):
                 item["obs"] = f"de outra competência ({r['competencia'][5:]}/{r['competencia'][:4]}): ignorado"
                 continue
             if r["tipo"] in ("saidas", "nfce"):
+                for serie, num in r.get("numeros", []):
+                    numeros.setdefault((r["tipo"], serie or ""), set()).add(num)
                 novas = [n for n in r["notas"] if not n.get("chave") or n["chave"] not in chaves]
                 repetidas = len(r["notas"]) - len(novas)
                 chaves.update(n["chave"] for n in novas if n.get("chave"))
@@ -467,21 +543,40 @@ def conferir_pasta(pasta, cnpj, comp):
                 if repetidas:
                     item["obs"] = (item["obs"] + "; " if item["obs"] else "") + \
                         f"{repetidas} nota(s) já contada(s) em outro arquivo"
+                for n in r.get("entradas", []):
+                    if n.get("chave") and n["chave"] in chaves_ent:
+                        continue
+                    chaves_ent.add(n.get("chave"))
+                    res["entradas"].append(dict(n, tipo=NOMES_TIPO[r["tipo"]]))
                 res["tem_algum"] = True
             elif r["tipo"] == "nfse":
-                res["tem_nfse"] = res["tem_algum"] = True
-                res["nfse_numeros"].update(n["numero"] for n in r["notas"] if n.get("numero"))
-                ja = nfse_vistos.get((r["cnpj"] or cnpj, r["competencia"]))
-                if ja is not None:
-                    item["obs"] = f"mesmo relatório de NFS-e já contado em {ja}"
-                    continue
-                nfse_vistos[(r["cnpj"] or cnpj, r["competencia"])] = nome
-                res["nfse"] += r["total"]
-                res["exterior"] += r["exterior"]
-                item["valor"] = round(r["total"] + r["exterior"], 2)
-                if r["exterior"]:
-                    item["obs"] = (item["obs"] + "; " if item["obs"] else "") + \
-                        f"inclui R$ {r['exterior']:,.2f} para o exterior"
+                nfse_cands.append((data_adicao(caminho), caminho.lower().endswith(".pdf"), nome, r, item))
+    if nfse_cands:
+        # vale o relatório que entrou na pasta por último (empate: o .xlsx)
+        nfse_cands.sort(key=lambda c: (-c[0], c[1], c[2].lower()))
+        _, _, nome, r, item = nfse_cands[0]
+        for _, _, _, _, outro in nfse_cands[1:]:
+            outro["obs"] = (outro["obs"] + "; " if outro["obs"] else "") + \
+                f"ignorado: vale o relatório de NFS-e mais recente na pasta ({nome})"
+        res["tem_nfse"] = res["tem_algum"] = True
+        res["nfse_numeros"].update(n["numero"] for n in r["notas"] if n.get("numero"))
+        res["nfse_arquivo"] = nome
+        res["nfse"] += r["total"]
+        res["exterior"] += r["exterior"]
+        item["valor"] = round(r["total"] + r["exterior"], 2)
+        if r["exterior"]:
+            item["obs"] = (item["obs"] + "; " if item["obs"] else "") + f"inclui R$ {r['exterior']:,.2f} para o exterior"
+        if len(nfse_cands) > 1:
+            item["obs"] = (item["obs"] + "; " if item["obs"] else "") + "relatório de NFS-e mais recente: é o que vale"
+        for n in r["notas"]:
+            numeros.setdefault(("nfse", n.get("serie") or ""), set()).add(n.get("numero"))
+    nomes_pul = {"saidas": "NF-e", "nfce": "NFC-e", "nfse": "NFS-e"}
+    for (tipo, serie), nums in sorted(numeros.items()):
+        faixas, qtd = faixas_puladas(nums)
+        if qtd:
+            res["pulados"].append({"tipo": nomes_pul[tipo], "serie": serie, "faixas": faixas, "qtd": qtd})
+    res["entradas"].sort(key=lambda n: (n["tipo"], _numero_int(n.get("numero")) or 0))
+    res["entradas_total"] = round(sum(n["valor"] for n in res["entradas"]), 2)
     for k in ("saidas", "nfce", "nfse", "exterior"):
         res[k] = round(res[k], 2)
     res["total_interno"] = round(res["saidas"] + res["nfce"] + res["nfse"], 2)

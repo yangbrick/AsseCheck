@@ -38,7 +38,7 @@ import simples
 import guias as guias_mod
 import relatorios as relatorios_mod
 
-VERSION = "1.17"
+VERSION = "1.18"
 
 
 # --------------------------------------------------------------------------
@@ -370,6 +370,8 @@ def init_db():
                 "fechada_na_importacao INTEGER NOT NULL DEFAULT 0, ciente_por INTEGER, ciente_em TEXT, "
                 "UNIQUE(cnpj_empresa, tipo, chave))")
     con.execute("CREATE INDEX IF NOT EXISTS ix_nfse_retro ON nfse_retro(empresa_id, competencia)")
+    # v1.18: caminho da pasta de notas confirmado pelo usuário (pasta com muitas subpastas)
+    add_cols("empresas", ["pasta_notas_ok TEXT"])
     con.execute("CREATE TABLE IF NOT EXISTS empresa_obs("
                 "id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE, "
                 "texto TEXT NOT NULL, usuario_id INTEGER, criado_em TEXT)")
@@ -1800,7 +1802,7 @@ def conferencia_notas(emp, comp, informado_int=None, informado_ext=None):
     if not pasta:
         return None
     try:
-        r = relatorios_mod.conferir_pasta(pasta, emp["cnpj"], comp)
+        r = relatorios_mod.conferir_pasta(pasta, emp["cnpj"], comp, pasta_confirmada=pasta_notas_confirmada(emp))
     except Exception as e:  # pasta de rede fora do ar etc.
         return {"pasta": pasta, "existe": False, "erro": str(e)}
     if informado_int is not None:
@@ -1809,6 +1811,28 @@ def conferencia_notas(emp, comp, informado_int=None, informado_ext=None):
         r["dif_ext"] = round((informado_ext or 0) - r["exterior"], 2) if exp else 0
         r["confere"] = r["tem_algum"] and abs(r["dif_int"]) < 0.01 and abs(r["dif_ext"]) < 0.01
     return r
+
+
+def pasta_notas_confirmada(emp):
+    """v1.18: o usuário disse "Sim, está correta" para este caminho de pasta de notas (vale até o caminho mudar)."""
+    ok = emp["pasta_notas_ok"] if "pasta_notas_ok" in emp.keys() else None
+    return bool(ok) and ok == (emp["pasta_notas"] or "")
+
+
+@app.route("/empresa/<int:empresa_id>/pasta_notas_ok", methods=["POST"])
+@login_required
+def confirmar_pasta_notas(empresa_id):
+    """v1.18: botão "Sim, está correta" do aviso de pasta de notas com muitas subpastas."""
+    emp = db().execute("SELECT * FROM empresas WHERE id=?", (empresa_id,)).fetchone()
+    if emp is None:
+        abort(404)
+    if not pode_acessar(empresa_id):
+        abort(403)
+    db().execute("UPDATE empresas SET pasta_notas_ok=? WHERE id=?", (emp["pasta_notas"] or "", empresa_id))
+    log("Confirmou pasta de notas", empresa_id, detalhe=f"{emp['nome']}; {emp['pasta_notas'] or ''}")
+    db().commit()
+    flash("Pasta de notas confirmada. A conferência pelos relatórios foi feita.", "ok")
+    return redirect(url_for("tarefa", empresa_id=empresa_id))
 
 
 @app.route("/empresa/<int:empresa_id>/anexos", methods=["POST"])
