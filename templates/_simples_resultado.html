@@ -84,7 +84,7 @@
   {% if n.tem_algum %}<p class="conf-origem"><small>{{ ic('aviso') }} Valor puxado da pasta de notas. Pode conter erros no caso de notas retroativas.</small></p>{% endif %}
   {% if n.arquivos %}
   <details><summary><small>Arquivos lidos ({{ n.arquivos|length }})</small></summary>
-    <ul class="conf-arquivos">{% for a in n.arquivos %}<li><small><b>{{ a.nome }}</b>{{ ' · ' ~ a.tipo if a.tipo }}{% if a.valor is not none %} · R$ {{ a.valor|brl }}{% endif %}{{ ' · ' ~ a.obs if a.obs }}</small></li>{% endfor %}</ul>
+    <ul class="conf-arquivos">{% for a in n.arquivos %}<li><small><b>{{ a.nome }}</b>{{ ' · ' ~ a.tipo if a.tipo }}{% if a.valor is number %} · R$ {{ a.valor|brl }}{% endif %}{{ ' · ' ~ a.obs if a.obs }}</small></li>{% endfor %}</ul>
   </details>
   {% endif %}
 </div>

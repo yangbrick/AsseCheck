@@ -1716,7 +1716,7 @@ def num_br(s):
 
 @app.template_filter("brl")
 def f_brl(v):
-    if v is None:
+    if v is None or not isinstance(v, (int, float)):  # v1.18.1: valor ausente/indefinido não derruba a tela
         return ""
     s = f"{v:,.2f}"
     return s.replace(",", "X").replace(".", ",").replace("X", ".")

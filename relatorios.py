@@ -515,7 +515,8 @@ def conferir_pasta(pasta, cnpj, comp, pasta_confirmada=False):
         nome = os.path.relpath(caminho, pasta)
         rels = ler_arquivo(caminho)
         if rels is None:
-            res["arquivos"].append({"nome": nome, "tipo": "", "obs": "formato não reconhecido (ignorado)"})
+            res["arquivos"].append({"nome": nome, "tipo": "", "valor": None, "comp": None,
+                                    "obs": "formato não reconhecido (ignorado)"})
             continue
         for r in rels:
             item = {"nome": nome, "tipo": NOMES_TIPO.get(r["tipo"], r["tipo"]), "comp": r["competencia"],

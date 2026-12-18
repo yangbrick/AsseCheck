@@ -106,6 +106,8 @@ class TelaPastaSuspeita(unittest.TestCase):
         pasta = os.path.join(tmp, "notas")
         for i in range(20):
             os.makedirs(os.path.join(pasta, f"emp{i}"))
+        with open(os.path.join(pasta, "planilha qualquer.txt"), "w") as f:
+            f.write("nada a ver")
         escreve_rs(os.path.join(pasta, "RS.txt"), [linha_rs("04/11/26", 55, 1, "10,00"),
                                                     linha_rs("05/11/26", 55, 3, "5,00").replace(";N;S;", ";N;E;")])
         con = A.connect()
@@ -129,6 +131,7 @@ class TelaPastaSuspeita(unittest.TestCase):
         self.assertIn("Valor puxado da pasta de notas", html)
         self.assertIn("nota(s) de entrada (E)", html)
         self.assertIn("Números de nota pulados", html)
+        self.assertIn("formato não reconhecido", html)
         # mudou o caminho: pergunta de novo
         con = A.connect()
         con.execute("UPDATE empresas SET pasta_notas=? WHERE id=1", (pasta + os.sep,))
