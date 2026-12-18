@@ -1,6 +1,37 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.17 - 18/12/2026
+------------------------
+- Emprestar empresas (férias etc.): Cadastros > Empréstimos de empresas,
+  ou em lote na tela Empresas ("Emprestar a outro usuário"). Escolha para
+  quem e o período (de MM/AAAA até MM/AAAA). Nas competências do período a
+  empresa aparece para quem recebeu e sai da sua lista; você ainda abre para
+  consultar, mas não altera. Na competência seguinte à última do período ela
+  volta sozinha para você. Quem recebeu não consegue mexer nem finalizar a
+  empresa fora do período. Você pode cancelar quando quiser: o que o outro
+  ainda não começou volta na hora; a competência que ele já começou fica com
+  ele até ele clicar em "Devolver". O administrador (e quem pode atribuir
+  responsáveis) empresta, cancela e vê os empréstimos de todos.
+- Conferência do faturamento pela pasta de notas: no balão do Simples, o
+  AsseCheck lê os relatórios da pasta de notas da empresa e soma o
+  faturamento da competência: Saídas e NFC-e no formato RS (.txt) e SC
+  (.xlsx), e NFS-e prestados do AutoConsulta (.xlsx ou .pdf; se houver os
+  dois, conta só um). Mostra o total por tipo, se confere com o faturamento
+  informado e a lista dos arquivos lidos. Só conta o CNPJ e a competência da
+  empresa; arquivos de outro formato são ignorados. Notas de saída com
+  situação diferente de normal/autorizada não são somadas e aparecem num
+  aviso. Ao finalizar, se não conferir, a confirmação avisa.
+- NFS-e retroativas: Cadastros > NFS-e retroativas, botão "Importar
+  planilha" (o "Relatório Retroativas" de prestados ou de tomados). Cada nota
+  vai para a empresa pelo CNPJ e para a competência pela coluna Data;
+  importar de novo não duplica. Se a empresa já estava finalizada, quem
+  finalizou e os responsáveis veem o aviso no Início até marcarem como
+  conferida. Se ainda não foi finalizada, a tela da empresa mostra as notas e
+  diz se cada nota prestada está ou não no relatório de NFS-e da pasta de
+  notas; ao finalizar com nota faltando, a confirmação avisa. Notas tomadas
+  aparecem para conferir as retenções.
+
 Versão 1.16 - 18/12/2026
 ------------------------
 - Início: cada cartão abre o seu próprio gráfico. Pendentes: a rosca do

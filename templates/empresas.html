@@ -36,6 +36,7 @@
       <option value="iniciar">Iniciar</option>
       <option value="finalizar">Finalizar</option>
       {% if pode('reabrir') %}<option value="reabrir">Reabrir</option>{% endif %}
+      <option value="emprestar">Emprestar a outro usuário (período)</option>
       {% if pode_atribuir() %}
       <option value="atribuir">Atribuir responsável</option>
       <option value="desatribuir">Remover responsável</option>
@@ -59,6 +60,15 @@
       </select>
     </span>
     {% endif %}
+    <span class="opc opc-emprestar">
+      para <select name="para_id">
+        <option value="">Usuário…</option>
+        {% for u in usuarios_emp %}{% if u.id != user.id %}<option value="{{ u.id }}">{{ u.nome }}</option>{% endif %}{% endfor %}
+      </select>
+      de <input name="emp_de" size="7" placeholder="MM/AAAA" value="{{ comp|comp }}">
+      até <input name="emp_ate" size="7" placeholder="MM/AAAA">
+      <a href="{{ url_for('emprestimos') }}"><small>ver empréstimos</small></a>
+    </span>
     <button class="btn primario" onclick="return confirmaLote()">Aplicar</button>
   </div>
 
@@ -74,7 +84,7 @@
       <tr>
         <td class="chk"><input type="checkbox" name="ids" value="{{ t.empresa_id }}" class="sel"></td>
         <td>{{ t.codigo or '' }}</td>
-        <td><a href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}">{{ t.nome }}</a>{% if t.cnpj %}<br><small>{{ t.cnpj }}</small>{% endif %}</td>
+        <td><a href="{{ url_for('tarefa', empresa_id=t.empresa_id) }}">{{ t.nome }}</a>{% if t.emprestimo %} <small class="tag" title="Empréstimo nesta competência">emprestada: {{ t.emprestimo }}</small>{% endif %}{% if t.cnpj %}<br><small>{{ t.cnpj }}</small>{% endif %}</td>
         <td>{{ t.regime or '' }}</td>
         {% if pode('ver_todas') %}<td><small>{{ t.responsaveis or '— sem responsável —' }}</small></td>{% endif %}
         <td><span class="st {{ t.status }}">{{ STATUS_TAREFA[t.status] }}</span></td>

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}NFS-e retroativas{% endblock %}
+{% block content %}
+<h1>NFS-e retroativas</h1>
+<p><small>Importe a planilha "Relatório Retroativas" (prestados ou tomados). Cada nota é ligada à empresa pelo CNPJ e à
+  competência pela coluna Data. Se a empresa já estava finalizada naquela competência, quem finalizou e os responsáveis
+  veem o aviso no início até marcarem como conferida. Se ainda não foi finalizada, a empresa mostra as notas e avisa
+  quando uma nota prestada não está no relatório de NFS-e da pasta de notas. Importar a mesma planilha de novo não
+  duplica as notas.</small></p>
+
+<form method="post" enctype="multipart/form-data" class="filtros">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <input type="hidden" name="acao" value="importar">
+  <input type="file" name="arquivo" accept=".xlsx" required>
+  <button class="btn primario">{{ ic('abre') }} Importar planilha</button>
+</form>
+
+<form method="get" class="filtros">
+  <select name="f" onchange="this.form.submit()">
+    <option value="atencao" {{ 'selected' if filtro == 'atencao' }}>Só as que pedem atenção</option>
+    <option value="todas" {{ 'selected' if filtro == 'todas' }}>Todas</option>
+  </select>
+  <input name="q" value="{{ busca }}" placeholder="Empresa, CNPJ ou número">
+  <button class="btn">Filtrar</button>
+</form>
+
+<form method="post">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="acao" value="ciente">
+  <table class="tabela compacta">
+    <thead><tr><th class="chk"><input type="checkbox" class="sel-todos"></th><th>Empresa</th><th>Comp.</th><th>Nota</th><th>Tipo</th><th>Contraparte</th><th class="n">Valor</th><th>Emitida em</th><th>Situação</th></tr></thead>
+    <tbody>
+    {% for r in lista %}
+      <tr>
+        <td class="chk">{% if r.t_status == 'concluida' and not r.ciente_em and not r.cancelada %}<input type="checkbox" name="retro_ids" value="{{ r.id }}" class="sel">{% endif %}</td>
+        <td>{% if r.empresa_id %}<a href="{{ url_for('tarefa', empresa_id=r.empresa_id) }}">{{ r.codigo ~ ' · ' if r.codigo }}{{ r.empresa }}</a>{% else %}{{ r.nome_empresa }} <small>{{ r.cnpj_empresa }}</small>{% endif %}</td>
+        <td>{{ r.competencia|comp }}</td><td>{{ r.numero }}</td>
+        <td>{{ 'Prestada' if r.tipo == 'prestada' else 'Tomada' }}{{ ' (exterior)' if r.exterior }}</td>
+        <td><small>{{ r.contraparte }}</small></td><td class="n">R$ {{ r.valor|brl }}</td><td>{{ r.emissao }}</td>
+        <td><span class="retro-{{ r.classe }}">{{ r.situacao }}</span>{% if r.ciente_em %} <small>{{ r.ciente_nome }} {{ r.ciente_em|dt }}</small>{% endif %}</td>
+      </tr>
+    {% else %}<tr><td colspan="9" class="vazio">Nenhuma nota{{ ' pedindo atenção' if filtro == 'atencao' }}.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if lista %}<p><button class="btn">Marcar as selecionadas como conferidas</button>
+    <small>Abrir a empresa mostra as notas dela na competência (troque a competência no topo se for outra).</small></p>{% endif %}
+</form>
+
+<h2>Últimas importações</h2>
+<table class="tabela compacta">
+  <thead><tr><th>Data</th><th>Arquivo</th><th>Por</th><th class="n">Notas</th><th class="n">Novas</th></tr></thead>
+  <tbody>
+  {% for i in imps %}<tr><td class="data">{{ i.criado_em|dt }}</td><td>{{ i.arquivo }}</td><td>{{ i.usuario }}</td><td class="n">{{ i.n_notas }}</td><td class="n">{{ i.n_novas }}</td></tr>
+  {% else %}<tr><td colspan="5" class="vazio">Nenhuma ainda.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

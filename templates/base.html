@@ -25,12 +25,14 @@
     <a href="{{ url_for('logs') }}" class="{{ 'ativo' if request.endpoint=='logs' }}">Logs</a>
     {% endif %}
     <span class="menu">
-      <a href="#" class="{{ 'ativo' if request.endpoint and (request.endpoint.startswith('admin') or request.endpoint=='mensagens') }}">Cadastros {{ ic('abre') }}</a>
+      <a href="#" class="{{ 'ativo' if request.endpoint and (request.endpoint.startswith('admin') or request.endpoint in ('mensagens','emprestimos','retroativas')) }}">Cadastros {{ ic('abre') }}</a>
       <span class="sub">
         <a href="{{ url_for('admin_empresas') }}">{{ 'Empresas' if pode('empresas') else 'Minhas empresas' }}</a>
         {% if pode('usuarios') %}<a href="{{ url_for('admin_usuarios') }}">Usuários e permissões</a>{% endif %}
         {% if pode('checklist_modelo') %}<a href="{{ url_for('admin_checklist') }}">Modelos de checklist</a>{% endif %}
         {% if pode('config_email') %}<a href="{{ url_for('admin_email') }}">Configuração de e&#8209;mail</a>{% endif %}
+        <a href="{{ url_for('retroativas') }}" title="Importar a planilha de NFS-e retroativas e ver os avisos">NFS-e retroativas</a>
+        <a href="{{ url_for('emprestimos') }}" title="Emprestar empresas a outro usuário por um período (férias etc.)">Empréstimos de empresas</a>
         <a href="{{ url_for('mensagens') }}" title="Mensagens prontas, assinatura e servidor de envio">Minhas mensagens</a>
       </span>
     </span>

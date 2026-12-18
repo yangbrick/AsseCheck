@@ -7,7 +7,7 @@
   }
   document.querySelectorAll('.sel-todos').forEach(function (t) {
     t.addEventListener('change', function () {
-      document.querySelectorAll('input.sel').forEach(function (c) { c.checked = t.checked; });
+      (t.closest('form') || document).querySelectorAll('input.sel').forEach(function (c) { c.checked = t.checked; });
       atualizaContagem();
     });
   });

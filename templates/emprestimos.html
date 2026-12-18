@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Empréstimos de empresas{% endblock %}
+{% macro situacao(e) -%}
+  {%- if e.status == 'cancelado' %}Cancelado <small>{{ e.cancelado_em|dt }}</small>
+  {%- elif e.status == 'devolvido' %}Devolvido <small>{{ e.devolvido_em|dt }}</small>
+  {%- elif e.comp_fim < hoje %}Terminado <small>voltou em {{ comp_mais(e.comp_fim, 1)|comp }}</small>
+  {%- elif e.cancelado_em %}<strong>Cancelado pelo dono</strong> <small>fica com quem recebeu até devolver</small>
+  {%- else %}<strong>Ativo</strong>{% endif %}
+{%- endmacro %}
+{% macro tabela(lista, acao, rotulo, mostra_dono=true, mostra_para=true) %}
+<form method="post">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <table class="tabela compacta">
+    <thead><tr>{% if acao %}<th class="chk"><input type="checkbox" class="sel-todos"></th>{% endif %}<th>Empresa</th>
+      {% if mostra_dono %}<th>De (dono)</th>{% endif %}{% if mostra_para %}<th>Para</th>{% endif %}
+      <th>Período</th><th>Situação</th><th>Criado</th></tr></thead>
+    <tbody>
+    {% for e in lista %}
+      <tr>
+        {% if acao %}<td class="chk">{% if e.status == 'ativo' %}<input type="checkbox" name="emp_ids" value="{{ e.id }}" class="sel">{% endif %}</td>{% endif %}
+        <td><a href="{{ url_for('tarefa', empresa_id=e.empresa_id) }}">{{ e.codigo ~ ' · ' if e.codigo }}{{ e.empresa }}</a></td>
+        {% if mostra_dono %}<td>{{ e.dono }}</td>{% endif %}{% if mostra_para %}<td>{{ e.para }}</td>{% endif %}
+        <td>{{ e.comp_ini|comp }} até {{ e.comp_fim|comp }}{% if e.fim_original %} <small>(era até {{ e.fim_original|comp }})</small>{% endif %}</td>
+        <td>{{ situacao(e) }}</td>
+        <td class="data">{{ e.criado_em|dt }}</td>
+      </tr>
+    {% else %}<tr><td colspan="7" class="vazio">Nenhum.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if acao and lista|selectattr('status', 'equalto', 'ativo')|list %}
+  <p><button class="btn" name="acao" value="{{ acao }}" onclick="return confirm('{{ rotulo }} os empréstimos marcados?')">{{ rotulo }} marcados</button></p>
+  {% endif %}
+</form>
+{% endmacro %}
+{% block content %}
+<h1>Empréstimos de empresas</h1>
+<p><small>Empreste empresas a outro usuário por um período (por exemplo, nas férias). Nas competências do período elas
+  aparecem para quem recebeu e saem da sua lista; você ainda consegue abrir para consultar, mas não altera.
+  Na competência seguinte à última do período elas voltam sozinhas para você. Quem recebeu não consegue mexer nem
+  fechar a empresa fora do período. Você pode cancelar a qualquer momento: as competências que o outro usuário já
+  começou ficam com ele até ele devolver.</small></p>
+
+<h2>Emprestar</h2>
+{% if pode_atribuir() %}
+<form method="get" class="filtros">
+  <label>Empresas de</label>
+  <select name="dono" onchange="this.form.submit()">
+    {% for u in usuarios %}<option value="{{ u.id }}" {{ 'selected' if u.id == dono }}>{{ u.nome }}{{ ' (você)' if u.id == user.id }}</option>{% endfor %}
+  </select>
+</form>
+{% endif %}
+<form method="post" id="form-emprestar">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <input type="hidden" name="acao" value="emprestar">
+  <input type="hidden" name="dono_id" value="{{ dono }}">
+  <div class="filtros">
+    <label>Para</label>
+    <select name="para_id" required>
+      <option value="">Usuário…</option>
+      {% for u in usuarios if u.id != dono %}<option value="{{ u.id }}">{{ u.nome }}</option>{% endfor %}
+    </select>
+    <label>De</label><input name="de" size="7" placeholder="MM/AAAA" value="{{ comp|comp }}" required>
+    <label>até</label><input name="ate" size="7" placeholder="MM/AAAA" required>
+    <button class="btn primario" onclick="return confirm('Emprestar as empresas marcadas?')">Emprestar marcadas</button>
+  </div>
+  <table class="tabela compacta">
+    <thead><tr><th class="chk"><input type="checkbox" class="sel-todos" title="Marcar todas"></th><th>Cód.</th><th>Empresa</th><th>CNPJ</th></tr></thead>
+    <tbody>
+    {% for e in empresas %}
+      <tr><td class="chk"><input type="checkbox" name="empresas" value="{{ e.id }}" class="sel"></td>
+        <td>{{ e.codigo or '' }}</td><td>{{ e.nome }}</td><td><small>{{ e.cnpj or '' }}</small></td></tr>
+    {% else %}<tr><td colspan="4" class="vazio">Nenhuma empresa ativa atribuída{{ ' a você' if dono == user.id }}.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</form>
+
+<h2>Emprestadas por mim</h2>
+{{ tabela(meus, 'cancelar', 'Cancelar', mostra_dono=false) }}
+
+<h2>Emprestadas para mim</h2>
+{{ tabela(recebidos, 'devolver', 'Devolver', mostra_para=false) }}
+
+{% if pode_atribuir() %}
+<h2>Todos os empréstimos</h2>
+{{ tabela(todos, 'cancelar', 'Cancelar') }}
+{% endif %}
+{% endblock %}

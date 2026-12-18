@@ -34,6 +34,34 @@
 </div>
 {% endfor %}
 <div class="rbt-linha total"><span>Receita do mês</span><strong>R$ {{ s.receita_mes|brl }}</strong></div>
+{% set n = s.notas %}
+{% if n %}
+<div class="conf-notas {{ 'ok' if n.confere else 'dif' if n.tem_algum else '' }}">
+  <div class="calc-tit">Conferência pela pasta de notas</div>
+  {% if n.erro or not n.existe %}
+  <p><small>Pasta de notas não encontrada: {{ n.pasta }}{{ ' (' ~ n.erro ~ ')' if n.erro }}</small></p>
+  {% elif not n.tem_algum %}
+  <p><small>Nenhum relatório de saídas, NFC-e ou NFS-e prestados desta competência na pasta.</small></p>
+  {% else %}
+  <table>
+    {% if n.saidas %}<tr><td>Saídas (NF-e)</td><td>R$ {{ n.saidas|brl }}</td></tr>{% endif %}
+    {% if n.nfce %}<tr><td>NFC-e</td><td>R$ {{ n.nfce|brl }}</td></tr>{% endif %}
+    {% if n.nfse %}<tr><td>Serviços (NFS-e)</td><td>R$ {{ n.nfse|brl }}</td></tr>{% endif %}
+    {% if n.exterior %}<tr><td>Serviços para o exterior</td><td>R$ {{ n.exterior|brl }}</td></tr>{% endif %}
+    <tr><td><strong>Total dos relatórios</strong></td><td><strong>R$ {{ n.total|brl }}</strong></td></tr>
+  </table>
+  {% if n.confere %}<p class="conf-ok">{{ ic('ok') }} Confere com o faturamento informado.</p>
+  {% else %}<p class="conf-dif">{{ ic('aviso') }} Não confere:
+    {% if s.exportacao %}mercado interno informado R$ {{ s.receita_int_mes|brl }} × relatórios R$ {{ n.total_interno|brl }}{% if n.dif_ext %}; exportação informada R$ {{ s.receita_ext_mes|brl }} × relatórios R$ {{ n.exterior|brl }}{% endif %}
+    {% else %}informado R$ {{ s.receita_mes|brl }} × relatórios R$ {{ n.total|brl }} (diferença R$ {{ n.dif_int|brl }}){% endif %}.</p>{% endif %}
+  {% endif %}
+  {% if n.arquivos %}
+  <details><summary><small>Arquivos lidos ({{ n.arquivos|length }})</small></summary>
+    <ul class="conf-arquivos">{% for a in n.arquivos %}<li><small><b>{{ a.nome }}</b>{{ ' · ' ~ a.tipo if a.tipo }}{% if a.valor is not none %} · R$ {{ a.valor|brl }}{% endif %}{{ ' · ' ~ a.obs if a.obs }}</small></li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</div>
+{% endif %}
 <div class="rbt-linha total"><span>DAS estimado</span><strong>R$ {{ s.total|brl }}</strong></div>
 {% for a in s.avisos %}<p class="aviso-senha">{{ a }}</p>{% endfor %}
 <details class="hist12">

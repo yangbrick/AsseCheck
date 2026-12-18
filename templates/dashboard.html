@@ -79,6 +79,28 @@
 </div>
 {% endif %}
 
+{% if retro %}
+<div class="aviso erro">
+  <strong>{{ ic('aviso') }} {{ retro|length }} NFS-e retroativa(s) em empresa(s) que já estavam finalizadas:</strong>
+  <form method="post" action="{{ url_for('retroativas') }}">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="acao" value="ciente">
+    <input type="hidden" name="voltar" value="{{ url_for('dashboard') }}">
+    <table class="tabela compacta">
+      <thead><tr><th class="chk"><input type="checkbox" class="sel-todos"></th><th>Empresa</th><th>Comp.</th><th>Nota</th><th>Tipo</th><th>Contraparte</th><th class="n">Valor</th><th>Emitida em</th><th>Finalizada por</th></tr></thead>
+      <tbody>
+      {% for r in retro[:30] %}
+        <tr><td class="chk"><input type="checkbox" name="retro_ids" value="{{ r.id }}" class="sel"></td>
+          <td>{{ r.codigo ~ ' · ' if r.codigo }}{{ r.empresa }}</td><td>{{ r.competencia|comp }}</td><td>{{ r.numero }}</td>
+          <td>{{ 'Prestada' if r.tipo == 'prestada' else 'Tomada' }}{{ ' (exterior)' if r.exterior }}</td><td><small>{{ r.contraparte }}</small></td>
+          <td class="n">R$ {{ r.valor|brl }}</td><td>{{ r.emissao }}</td><td><small>{{ r.finalizado_por_nome or '' }} {{ r.finalizado_em|dt }}</small></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <button class="btn">Marcar como conferidas</button> <a href="{{ url_for('retroativas') }}">Ver todas as retroativas</a>
+  </form>
+</div>
+{% endif %}
+
 {% if geral %}
   <h2>Escritório (todas as empresas)</h2>
   {{ cards(geral, 'geral') }}

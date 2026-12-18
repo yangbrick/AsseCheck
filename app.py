@@ -36,8 +36,9 @@ import condicoes as condicoes_mod
 import unicodedata
 import simples
 import guias as guias_mod
+import relatorios as relatorios_mod
 
-VERSION = "1.16"
+VERSION = "1.17"
 
 
 # --------------------------------------------------------------------------
@@ -350,6 +351,25 @@ def init_db():
                     "AND COALESCE(atualizado_por,0)=COALESCE(criado_por,0)")
         con.execute("INSERT INTO config(chave, valor) VALUES('rascunhos_v1161', ?)", (agora(),))
     add_cols("empresas", ["certificado TEXT", "pasta_notas TEXT"])
+    # v1.17: empréstimo de empresas a outro usuário por um período de competências
+    con.execute("CREATE TABLE IF NOT EXISTS emprestimos("
+                "id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE, "
+                "dono_id INTEGER NOT NULL, para_id INTEGER NOT NULL, comp_ini TEXT NOT NULL, comp_fim TEXT NOT NULL, "
+                "status TEXT NOT NULL DEFAULT 'ativo', criado_em TEXT, criado_por INTEGER, "
+                "cancelado_em TEXT, cancelado_por INTEGER, fim_original TEXT, devolvido_em TEXT)")
+    con.execute("CREATE INDEX IF NOT EXISTS ix_emprestimos ON emprestimos(empresa_id, status)")
+    # v1.17: NFS-e retroativas importadas da planilha do AutoConsulta
+    con.execute("CREATE TABLE IF NOT EXISTS nfse_retro_importacoes("
+                "id INTEGER PRIMARY KEY, arquivo TEXT, criado_em TEXT, usuario_id INTEGER, n_notas INTEGER, "
+                "n_novas INTEGER)")
+    con.execute("CREATE TABLE IF NOT EXISTS nfse_retro("
+                "id INTEGER PRIMARY KEY, importacao_id INTEGER, empresa_id INTEGER REFERENCES empresas(id) "
+                "ON DELETE SET NULL, cnpj_empresa TEXT, nome_empresa TEXT, tipo TEXT, numero TEXT, serie TEXT, "
+                "chave TEXT NOT NULL, data TEXT, competencia TEXT, emissao TEXT, contraparte TEXT, valor REAL, "
+                "cancelada INTEGER NOT NULL DEFAULT 0, exterior INTEGER NOT NULL DEFAULT 0, criado_em TEXT, "
+                "fechada_na_importacao INTEGER NOT NULL DEFAULT 0, ciente_por INTEGER, ciente_em TEXT, "
+                "UNIQUE(cnpj_empresa, tipo, chave))")
+    con.execute("CREATE INDEX IF NOT EXISTS ix_nfse_retro ON nfse_retro(empresa_id, competencia)")
     con.execute("CREATE TABLE IF NOT EXISTS empresa_obs("
                 "id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE, "
                 "texto TEXT NOT NULL, usuario_id INTEGER, criado_em TEXT)")
@@ -745,11 +765,64 @@ def usuarios_com_permissao(perm, exceto=None):
         "ORDER BY u.perfil='admin', u.nome", (exceto or 0, perm)).fetchall()
 
 
-def pode_acessar(empresa_id):
+def sql_minhas(col, comp_sql, uid):
+    """v1.17: condição SQL "a empresa `col` é do usuário `uid` na competência `comp_sql`": ele é responsável e não a
+    emprestou nessa competência, ou ela foi emprestada para ele nessa competência."""
+    uid = int(uid)
+    return (f"(({col} IN (SELECT empresa_id FROM usuario_empresa WHERE usuario_id=?1) AND NOT EXISTS "
+            f"(SELECT 1 FROM emprestimos em WHERE em.empresa_id={col} AND em.dono_id=?1 AND em.status='ativo' "
+            f"AND {comp_sql} BETWEEN em.comp_ini AND em.comp_fim)) OR EXISTS (SELECT 1 FROM emprestimos em2 "
+            f"WHERE em2.empresa_id={col} AND em2.para_id=?1 AND em2.status='ativo' "
+            f"AND {comp_sql} BETWEEN em2.comp_ini AND em2.comp_fim))").replace("?1", str(uid))
+
+
+def emprestimo_vigente(empresa_id, comp):
+    """Empréstimos ativos da empresa que valem na competência (com os nomes do dono e de quem recebeu)."""
+    return db().execute(
+        "SELECT em.*, ud.nome AS dono, up.nome AS para FROM emprestimos em LEFT JOIN usuarios ud ON ud.id=em.dono_id "
+        "LEFT JOIN usuarios up ON up.id=em.para_id WHERE em.empresa_id=? AND em.status='ativo' "
+        "AND ? BETWEEN em.comp_ini AND em.comp_fim ORDER BY em.id", (empresa_id, comp)).fetchall()
+
+
+def responsavel_de(empresa_id, uid=None):
+    uid = uid or g.user["id"]
+    return db().execute("SELECT 1 FROM usuario_empresa WHERE usuario_id=? AND empresa_id=?",
+                        (uid, empresa_id)).fetchone() is not None
+
+
+def trava_emprestimo(empresa_id, comp):
+    """v1.17: motivo para não deixar o usuário alterar a empresa nesta competência (None = pode).
+    - quem emprestou não mexe nas competências emprestadas (só consulta) enquanto o empréstimo valer;
+    - quem recebeu uma empresa emprestada (e não é responsável por ela) só mexe nas competências do período."""
+    if g.get("user") is None or is_admin():
+        return None
+    uid = g.user["id"]
+    vig = emprestimo_vigente(empresa_id, comp)
+    if any(e["para_id"] == uid for e in vig):
+        return None
+    for e in vig:
+        if e["dono_id"] == uid:
+            return (f"Esta empresa está emprestada para {e['para']} em {fmt_comp(comp)} "
+                    f"(de {fmt_comp(e['comp_ini'])} até {fmt_comp(e['comp_fim'])}). Cancele o empréstimo em "
+                    "Cadastros > Empréstimos para mexer nela.")
+    if responsavel_de(empresa_id, uid):
+        return None
+    outros = db().execute("SELECT comp_ini, comp_fim FROM emprestimos WHERE empresa_id=? AND para_id=? "
+                          "ORDER BY comp_ini", (empresa_id, uid)).fetchall()
+    if outros:
+        per = ", ".join(f"{fmt_comp(o['comp_ini'])} a {fmt_comp(o['comp_fim'])}" for o in outros)
+        return (f"Esta empresa foi emprestada para você só no período {per}. "
+                f"Fora dele ({fmt_comp(comp)}) ela não pode ser alterada nem fechada por você.")
+    return None
+
+
+def pode_acessar(empresa_id, comp=None):
     if pode("ver_todas"):
         return True
-    return db().execute("SELECT 1 FROM usuario_empresa WHERE usuario_id=? AND empresa_id=?",
-                        (g.user["id"], empresa_id)).fetchone() is not None
+    if responsavel_de(empresa_id):  # o dono continua vendo a empresa mesmo emprestada
+        return True
+    comp = comp or comp_atual()
+    return any(e["para_id"] == g.user["id"] for e in emprestimo_vigente(empresa_id, comp))
 
 
 FALHAS_LOGIN = {}  # (ip, login) -> horários das tentativas erradas
@@ -1002,7 +1075,11 @@ def consulta_tarefas(comp, usuario_id=None, status=None, busca=None, ids=None):
               WHERE ti.tarefa_id=t.id AND ti.status IN ('ok','na') AND {aplica('e.id', 't.competencia')}) AS feitos,
            (SELECT COUNT(*) FROM checklist_itens ci WHERE {aplica('e.id', 't.competencia')}) AS n_itens,
            (SELECT GROUP_CONCAT(u.nome, ', ') FROM usuario_empresa ue JOIN usuarios u ON u.id=ue.usuario_id
-              WHERE ue.empresa_id=e.id AND u.ativo=1) AS responsaveis
+              WHERE ue.empresa_id=e.id AND u.ativo=1) AS responsaveis,
+           (SELECT GROUP_CONCAT(ud.nome || ' para ' || up.nome, ', ') FROM emprestimos em
+              JOIN usuarios ud ON ud.id=em.dono_id JOIN usuarios up ON up.id=em.para_id
+              WHERE em.empresa_id=e.id AND em.status='ativo' AND t.competencia BETWEEN em.comp_ini AND em.comp_fim)
+              AS emprestimo
     FROM empresas e
     JOIN tarefas t ON t.empresa_id=e.id AND t.competencia=?
     LEFT JOIN usuarios ui ON ui.id=t.iniciado_por
@@ -1010,8 +1087,7 @@ def consulta_tarefas(comp, usuario_id=None, status=None, busca=None, ids=None):
     WHERE e.ativa=1"""
     args = [comp]
     if usuario_id:
-        sql += " AND e.id IN (SELECT empresa_id FROM usuario_empresa WHERE usuario_id=?)"
-        args.append(usuario_id)
+        sql += " AND " + sql_minhas("e.id", "t.competencia", usuario_id)
     if status == "pendentes":
         sql += " AND t.status<>'concluida'"
     elif status in STATUS_TAREFA:
@@ -1075,8 +1151,7 @@ def historico_fechamento(comp, usuario_id=None, n=6):
            f"AND t.competencia IN ({','.join('?' * len(comps))})")
     args = list(comps)
     if usuario_id:
-        sql += " AND t.empresa_id IN (SELECT empresa_id FROM usuario_empresa WHERE usuario_id=?)"
-        args.append(usuario_id)
+        sql += " AND " + sql_minhas("t.empresa_id", "t.competencia", usuario_id)
     por = {c: [] for c in comps}
     for t in db().execute(sql, args):
         por[t["competencia"]].append(t)
@@ -1108,6 +1183,7 @@ def dashboard():
     minhas = consulta_tarefas(comp, usuario_id=g.user["id"])
     ctx = {"r": resumo(minhas), "proximas": [t for t in minhas if t["status"] != "concluida"][:12]}
     ctx["pedidos"] = pedidos_para_mim() if pode("reabrir") else []
+    ctx["retro"] = retroativas_para_mim()
     if pode("ver_todas"):
         todas = consulta_tarefas(comp)
         ctx["geral"] = resumo(todas)
@@ -1320,7 +1396,9 @@ def empresas():
                 if pode("ver_todas") or pode("usuarios") else [])
     return render_template("empresas.html", tarefas=tarefas, status=status, busca=busca, usuarios=usuarios,
                            ordem=ordem, ordens=minhas_ordens(), ORDENS_FIXAS=ORDENS_FIXAS,
-                           filtro_usuario=filtro_usuario, itens=itens_modelo(comp), r=resumo(tarefas))
+                           filtro_usuario=filtro_usuario, itens=itens_modelo(comp), r=resumo(tarefas),
+                           usuarios_emp=db().execute("SELECT id, nome FROM usuarios WHERE ativo=1 AND apagado=0 "
+                                                     "ORDER BY nome").fetchall())
 
 
 @app.route("/todas-empresas")
@@ -1539,11 +1617,24 @@ def tarefa(empresa_id):
         painel = {"sem_anexos": True}  # balão pede para marcar os anexos
     else:
         painel = None
+    retro = retroativas_da_tarefa(t, emp)
+    alerta = ""
+    if t["status"] != "concluida":
+        faltam = [r for r in retro if r["classe"] == "erro"]
+        if faltam:
+            alerta += (f"ATENÇÃO: {len(faltam)} NFS-e retroativa(s) não aparecem no relatório de NFS-e da pasta de notas "
+                       f"(nota(s) {', '.join(r['numero'] for r in faltam[:10])}).\n\n")
+        nt = painel.get("notas") if painel and not painel.get("sem_anexos") else None
+        if nt and nt.get("tem_algum") and not nt.get("confere"):
+            alerta += (f"ATENÇÃO: o faturamento informado não confere com os relatórios da pasta de notas "
+                       f"(relatórios: R$ {f_brl(nt['total'])}).\n\n")
     partes_t = [r[0] for r in db().execute("SELECT nome FROM tarefa_condicoes WHERE tarefa_id=? ORDER BY nome",
                                            (t["id"],))]
     emails_t = db().execute("SELECT m.*, u.nome AS enviado_por_nome FROM emails m LEFT JOIN usuarios u "
                             "ON u.id=m.enviado_por WHERE m.tarefa_id=? ORDER BY m.id", (t["id"],)).fetchall()
     return render_template("tarefa.html", emp=emp, t=t, tf=t_full[0] if t_full else None, itens=itens, s=painel,
+                           emprestimos_t=emprestimo_vigente(empresa_id, comp), trava_emp=trava_emprestimo(empresa_id, comp),
+                           retro=retro, alerta_finalizar=alerta,
                            emails_t=emails_t, partes_t=partes_t,
                            marcados=marcados, hist=hist, removidos=removidos, grupos=grupos, pedidos=pedidos,
                            aprovadores=usuarios_com_permissao("reabrir", exceto=g.user["id"]),
@@ -1700,7 +1791,24 @@ def painel_simples(emp, t):
             "historico": historico, "receita_mes": receita_mes, "receita_int_mes": receita_int_mes,
             "receita_ext_mes": receita_ext_mes, "total": round(sum(c["total"] for c in calc), 2),
             "avisos": av, "rbt12_informado": t["rbt12_informado"], "rbt12_ext_informado": t["rbt12_ext_informado"],
-            "exportacao": bool(emp["exportacao"])}
+            "exportacao": bool(emp["exportacao"]), "notas": conferencia_notas(emp, comp, receita_int_mes, receita_ext_mes)}
+
+
+def conferencia_notas(emp, comp, informado_int=None, informado_ext=None):
+    """v1.17: faturamento lido dos relatórios da pasta de notas da empresa, comparado com o informado."""
+    pasta = caminho_pasta_notas(emp, comp)
+    if not pasta:
+        return None
+    try:
+        r = relatorios_mod.conferir_pasta(pasta, emp["cnpj"], comp)
+    except Exception as e:  # pasta de rede fora do ar etc.
+        return {"pasta": pasta, "existe": False, "erro": str(e)}
+    if informado_int is not None:
+        exp = bool(emp["exportacao"])
+        r["dif_int"] = round((informado_int or 0) - (r["total_interno"] if exp else r["total"]), 2)
+        r["dif_ext"] = round((informado_ext or 0) - r["exterior"], 2) if exp else 0
+        r["confere"] = r["tem_algum"] and abs(r["dif_int"]) < 0.01 and abs(r["dif_ext"]) < 0.01
+    return r
 
 
 @app.route("/empresa/<int:empresa_id>/anexos", methods=["POST"])
@@ -2094,8 +2202,42 @@ def lote():
         flash("Selecione ao menos uma empresa.", "erro")
         return redirect(voltar)
     ids = [i for i in ids if pode_acessar(i)]
-    tarefas = [get_tarefa(i, comp) for i in ids]
     feitos, ignorados, sem_mov = 0, 0, 0
+    if acao == "emprestar":
+        para = request.form.get("para_id", "")
+        ini, fim = le_comp(request.form.get("emp_de", "")), le_comp(request.form.get("emp_ate", ""))
+        if not para.isdigit() or not ini or not fim or ini > fim:
+            flash("Para emprestar, escolha o usuário e o período (MM/AAAA até MM/AAAA).", "erro")
+            return redirect(voltar)
+        avisos = []
+        for i in ids:
+            if responsavel_de(i):
+                dono = g.user["id"]
+            elif pode_atribuir():
+                donos = [r[0] for r in db().execute("SELECT usuario_id FROM usuario_empresa WHERE empresa_id=?", (i,))]
+                dono = donos[0] if len(donos) == 1 else None
+            else:
+                dono = None
+            if dono is None:
+                ignorados += 1
+                continue
+            ok, motivo = emprestar(i, dono, int(para), ini, fim)
+            if ok:
+                feitos += 1
+            else:
+                ignorados += 1
+                avisos.append(motivo)
+        db().commit()
+        flash(f"{feitos} empresa(s) emprestada(s) de {fmt_comp(ini)} até {fmt_comp(fim)}."
+              + (f" {ignorados} não emprestada(s) ({'; '.join(sorted(set(avisos))) or 'você não é o responsável'})."
+                 if ignorados else ""), "ok" if feitos else "erro")
+        return redirect(voltar)
+    if acao not in ("atribuir", "desatribuir"):
+        travadas = [i for i in ids if trava_emprestimo(i, comp)]
+        if travadas:
+            ignorados += len(travadas)
+            ids = [i for i in ids if i not in travadas]
+    tarefas = [get_tarefa(i, comp) for i in ids]
 
     if acao == "iniciar":
         for t in tarefas:
@@ -2196,6 +2338,350 @@ def trava_competencia():
         return {"ok": False, "erro": msg}, 409
     flash(msg, "erro")
     return redirect(request.referrer or url_for("dashboard"))
+
+
+TRAVADAS_EMPRESTIMO = {"tarefa", "marcar", "faturamento", "editar_itens", "controle", "gerar_email"}
+
+
+@app.before_request
+def trava_emprestada():
+    """v1.17: empresa emprestada só é alterada por quem a recebeu, e só nas competências do período."""
+    if request.method != "POST" or g.get("user") is None or request.endpoint not in TRAVADAS_EMPRESTIMO:
+        return None
+    eid = (request.view_args or {}).get("empresa_id")
+    if not eid:
+        return None
+    msg = trava_emprestimo(eid, comp_atual())
+    if not msg:
+        return None
+    if request.endpoint in ("marcar", "faturamento"):
+        return {"ok": False, "erro": msg}, 409
+    flash(msg, "erro")
+    return redirect(request.referrer or url_for("dashboard"))
+
+
+# --------------------------------------------------------------------------
+# v1.17: empréstimo de empresas (férias etc.)
+# --------------------------------------------------------------------------
+def empresas_do_dono(dono_id):
+    return db().execute("SELECT e.* FROM empresas e JOIN usuario_empresa ue ON ue.empresa_id=e.id "
+                        "WHERE ue.usuario_id=? AND e.ativa=1 ORDER BY CAST(e.codigo AS INTEGER), e.codigo, e.nome",
+                        (dono_id,)).fetchall()
+
+
+def emprestar(empresa_id, dono_id, para_id, ini, fim):
+    """Cria o empréstimo. Devolve (True, None) ou (False, motivo)."""
+    if dono_id == para_id:
+        return False, "não dá para emprestar para o próprio responsável"
+    if not responsavel_de(empresa_id, dono_id):
+        return False, "quem empresta precisa ser responsável pela empresa"
+    if responsavel_de(empresa_id, para_id):
+        return False, "quem recebe já é responsável por ela"
+    choque = db().execute("SELECT 1 FROM emprestimos WHERE empresa_id=? AND dono_id=? AND status='ativo' "
+                          "AND comp_ini<=? AND comp_fim>=?", (empresa_id, dono_id, fim, ini)).fetchone()
+    if choque:
+        return False, "já está emprestada em parte desse período"
+    fechadas = [c["competencia"] for c in db().execute(
+        "SELECT competencia FROM competencias_fechadas WHERE competencia BETWEEN ? AND ?", (ini, fim))]
+    if fechadas:
+        return False, f"a competência {fmt_comp(fechadas[0])} já está fechada"
+    db().execute("INSERT INTO emprestimos(empresa_id, dono_id, para_id, comp_ini, comp_fim, criado_em, criado_por) "
+                 "VALUES(?,?,?,?,?,?,?)", (empresa_id, dono_id, para_id, ini, fim, agora(), g.user["id"]))
+    nomes = {r["id"]: r["nome"] for r in db().execute("SELECT id, nome FROM usuarios WHERE id IN (?,?)",
+                                                         (dono_id, para_id))}
+    log("Emprestou empresa", empresa_id, None,
+        f"De {nomes.get(dono_id)} para {nomes.get(para_id)}, de {fmt_comp(ini)} até {fmt_comp(fim)}")
+    return True, None
+
+
+def comps_comecadas(em):
+    """Competências do empréstimo em que quem recebeu já mexeu na empresa (iniciou, marcou item ou finalizou)."""
+    return [r[0] for r in db().execute(
+        "SELECT t.competencia FROM tarefas t WHERE t.empresa_id=? AND t.competencia BETWEEN ? AND ? "
+        "AND t.status<>'pendente' AND (t.iniciado_por=? OR t.finalizado_por=? OR EXISTS (SELECT 1 FROM tarefa_itens ti "
+        "WHERE ti.tarefa_id=t.id AND ti.usuario_id=?)) ORDER BY t.competencia",
+        (em["empresa_id"], em["comp_ini"], em["comp_fim"], em["para_id"], em["para_id"], em["para_id"]))]
+
+
+def cancelar_emprestimo(em):
+    """O dono cancela: volta tudo, menos as competências que o outro já começou (ficam com ele até devolver)."""
+    comecadas = comps_comecadas(em)
+    if not comecadas:
+        db().execute("UPDATE emprestimos SET status='cancelado', cancelado_em=?, cancelado_por=? WHERE id=?",
+                     (agora(), g.user["id"], em["id"]))
+        log("Cancelou empréstimo", em["empresa_id"], None,
+            f"De {fmt_comp(em['comp_ini'])} até {fmt_comp(em['comp_fim'])}")
+        return "cancelado"
+    db().execute("UPDATE emprestimos SET comp_fim=?, fim_original=COALESCE(fim_original, comp_fim), cancelado_em=?, "
+                 "cancelado_por=? WHERE id=?", (comecadas[-1], agora(), g.user["id"], em["id"]))
+    log("Cancelou empréstimo (parcial)", em["empresa_id"], None,
+        "Fica com quem recebeu até devolver: " + ", ".join(fmt_comp(c) for c in comecadas))
+    return "mantido"
+
+
+def emprestimos_lista(where, args):
+    return db().execute(
+        "SELECT em.*, e.nome AS empresa, e.codigo, ud.nome AS dono, up.nome AS para FROM emprestimos em "
+        "JOIN empresas e ON e.id=em.empresa_id LEFT JOIN usuarios ud ON ud.id=em.dono_id "
+        f"LEFT JOIN usuarios up ON up.id=em.para_id WHERE {where} "
+        "ORDER BY em.status<>'ativo', em.comp_ini DESC, CAST(e.codigo AS INTEGER), e.nome LIMIT 1000", args).fetchall()
+
+
+@app.route("/emprestimos", methods=["GET", "POST"])
+@login_required
+def emprestimos():
+    uid = g.user["id"]
+    if request.method == "POST":
+        acao = request.form.get("acao", "")
+        ids = [int(i) for i in request.form.getlist("emp_ids") if i.isdigit()]
+        n, avisos = 0, []
+        if acao == "emprestar":
+            dono = request.form.get("dono_id", "")
+            dono = int(dono) if dono.isdigit() and pode_atribuir() else uid
+            para = request.form.get("para_id", "")
+            ini, fim = le_comp(request.form.get("de", "")), le_comp(request.form.get("ate", ""))
+            pu = db().execute("SELECT * FROM usuarios WHERE id=? AND ativo=1 AND apagado=0",
+                              (int(para) if para.isdigit() else 0,)).fetchone()
+            eids = [int(i) for i in request.form.getlist("empresas") if i.isdigit()]
+            if not pu:
+                flash("Escolha para quem emprestar.", "erro")
+            elif not ini or not fim or ini > fim:
+                flash("Informe o período: competência inicial e final (MM/AAAA), a final igual ou depois da inicial.", "erro")
+            elif not eids:
+                flash("Marque ao menos uma empresa.", "erro")
+            else:
+                for e in eids:
+                    ok, motivo = emprestar(e, dono, pu["id"], ini, fim)
+                    if ok:
+                        n += 1
+                    else:
+                        nome = db().execute("SELECT nome FROM empresas WHERE id=?", (e,)).fetchone()
+                        avisos.append(f"{nome[0] if nome else e}: {motivo}")
+                if n:
+                    flash(f"{n} empresa(s) emprestada(s) para {pu['nome']} de {fmt_comp(ini)} até {fmt_comp(fim)}. "
+                          f"A partir de {fmt_comp(comp_mais(fim, 1))} elas voltam sozinhas.", "ok")
+        elif acao in ("cancelar", "devolver"):
+            for em in db().execute(f"SELECT * FROM emprestimos WHERE status='ativo' AND id IN "
+                                   f"({','.join('?' * len(ids)) or 'NULL'})", ids).fetchall():
+                if acao == "cancelar" and (em["dono_id"] == uid or pode_atribuir()):
+                    if cancelar_emprestimo(em) == "mantido":
+                        nome = db().execute("SELECT nome FROM empresas WHERE id=?", (em["empresa_id"],)).fetchone()[0]
+                        avisos.append(f"{nome}: já começada por quem recebeu; só volta quando ele devolver "
+                                      "(as competências não começadas voltaram)")
+                    n += 1
+                elif acao == "devolver" and (em["para_id"] == uid or pode_atribuir()):
+                    db().execute("UPDATE emprestimos SET status='devolvido', devolvido_em=? WHERE id=?", (agora(), em["id"]))
+                    log("Devolveu empresa emprestada", em["empresa_id"], None,
+                        f"De {fmt_comp(em['comp_ini'])} até {fmt_comp(em['comp_fim'])}")
+                    n += 1
+            if n:
+                flash(f"{n} empréstimo(s) {'cancelado(s)' if acao == 'cancelar' else 'devolvido(s)'}.", "ok")
+            else:
+                flash("Marque ao menos um empréstimo.", "erro")
+        for a in avisos:
+            flash(a, "erro")
+        db().commit()
+        return redirect(url_for("emprestimos", dono=request.form.get("dono_id", "")))
+    dono = request.args.get("dono", "")
+    dono = int(dono) if dono.isdigit() and pode_atribuir() else uid
+    usuarios = db().execute("SELECT id, nome FROM usuarios WHERE ativo=1 AND apagado=0 ORDER BY nome").fetchall()
+    meus = emprestimos_lista("em.dono_id=?", (uid,))
+    recebidos = emprestimos_lista("em.para_id=?", (uid,))
+    todos = emprestimos_lista("1=1", ()) if pode_atribuir() else []
+    hoje = comp_padrao()
+    return render_template("emprestimos.html", dono=dono, empresas=empresas_do_dono(dono), usuarios=usuarios,
+                           meus=meus, recebidos=recebidos, todos=todos, hoje=hoje, comp_mais=comp_mais)
+
+
+# --------------------------------------------------------------------------
+# v1.17: NFS-e retroativas
+# --------------------------------------------------------------------------
+def num_nota(n):
+    return (str(n or "").strip().lstrip("0")) or "0"
+
+
+def empresa_por_cnpj(cnpj):
+    """Empresa ativa (ou, se não houver, inativa) com o CNPJ (só dígitos)."""
+    if not cnpj:
+        return None
+    if "mapa_cnpj" not in g:
+        g.mapa_cnpj = {}
+        for e in db().execute("SELECT id, cnpj, ativa FROM empresas ORDER BY ativa"):
+            d = relatorios_mod.digitos(e["cnpj"])
+            if d:
+                g.mapa_cnpj[d.zfill(14)] = e["id"]  # ativa sobrescreve inativa
+    return g.mapa_cnpj.get(cnpj.zfill(14))
+
+
+def importar_retroativas(nome_arquivo, caminho):
+    rels = relatorios_mod.ler_arquivo(caminho) or []
+    rel = next((r for r in rels if r["tipo"] == "retroativas"), None)
+    if rel is None:
+        raise ValueError("A planilha não é um relatório de NFS-e retroativas (o título na A1 deve começar com "
+                         "\"Relatório Retroativas\").")
+    cur = db().execute("INSERT INTO nfse_retro_importacoes(arquivo, criado_em, usuario_id, n_notas, n_novas) "
+                       "VALUES(?,?,?,?,0)", (nome_arquivo, agora(), g.user["id"], len(rel["notas"])))
+    imp = cur.lastrowid
+    novas = fechadas = sem_empresa = 0
+    for n in rel["notas"]:
+        eid = empresa_por_cnpj(n["cnpj_empresa"])
+        chave = n["chave"] or f"{n['serie']}-{n['numero']}"
+        fechada = 0
+        if eid and n["competencia"]:
+            t = db().execute("SELECT status FROM tarefas WHERE empresa_id=? AND competencia=?",
+                             (eid, n["competencia"])).fetchone()
+            fechada = 1 if t and t["status"] == "concluida" else 0
+        existe = db().execute("SELECT id FROM nfse_retro WHERE cnpj_empresa=? AND tipo=? AND chave=?",
+                              (n["cnpj_empresa"], n["tipo"], chave)).fetchone()
+        if existe:  # já importada antes: só atualiza o cancelamento e a empresa
+            db().execute("UPDATE nfse_retro SET cancelada=?, empresa_id=COALESCE(empresa_id, ?) WHERE id=?",
+                         (int(n["cancelada"]), eid, existe[0]))
+            continue
+        db().execute(
+            "INSERT INTO nfse_retro(importacao_id, empresa_id, cnpj_empresa, nome_empresa, tipo, numero, serie, chave, "
+            "data, competencia, emissao, contraparte, valor, cancelada, exterior, criado_em, fechada_na_importacao) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (imp, eid, n["cnpj_empresa"], n["empresa"], n["tipo"], n["numero"], n["serie"], chave, n["data"],
+             n["competencia"], n["emissao"], n["contraparte"], n["valor"], int(n["cancelada"]), int(n["exterior"]),
+             agora(), fechada))
+        novas += 1
+        if eid is None:
+            sem_empresa += 1
+        elif fechada and not n["cancelada"]:
+            fechadas += 1
+            log("NFS-e retroativa em empresa já finalizada", eid, n["competencia"],
+                f"Nota {n['numero']} ({n['tipo']}) R$ {f_brl(n['valor'])}, emitida em {n['emissao']}")
+    db().execute("UPDATE nfse_retro_importacoes SET n_novas=? WHERE id=?", (novas, imp))
+    log("Importou NFS-e retroativas", detalhe=f"{nome_arquivo}: {len(rel['notas'])} nota(s), {novas} nova(s), "
+        f"{fechadas} em empresa já finalizada, {sem_empresa} sem empresa cadastrada")
+    return len(rel["notas"]), novas, fechadas, sem_empresa
+
+
+def retro_situacao(n, t_status, numeros_rel):
+    """Texto e classe da situação de uma nota retroativa."""
+    if n["cancelada"]:
+        return "Cancelada", "neutro"
+    if n["empresa_id"] is None:
+        return "Empresa não cadastrada (CNPJ)", "neutro"
+    if t_status == "concluida":
+        if n["ciente_em"]:
+            return "Empresa já estava finalizada · ciente", "ok"
+        return "Empresa já finalizada: conferir", "erro"
+    if n["tipo"] == "tomada":
+        return "Tomada: conferir retenções", "info"
+    if numeros_rel is None:
+        return "Sem relatório de NFS-e na pasta de notas", "erro"
+    if num_nota(n["numero"]) in numeros_rel:
+        return "Está no relatório da pasta de notas", "ok"
+    return "Não está no relatório da pasta de notas", "erro"
+
+
+def numeros_nfse_da_pasta(emp, comp):
+    """Números das NFS-e prestadas nos relatórios da pasta de notas (None se não houver relatório de NFS-e)."""
+    r = conferencia_notas(emp, comp)
+    if not r or not r.get("tem_nfse"):
+        return None
+    return {num_nota(x) for x in r["nfse_numeros"]}
+
+
+def retroativas_da_tarefa(t, emp):
+    """Notas retroativas da empresa na competência, com a situação calculada."""
+    notas = db().execute("SELECT * FROM nfse_retro WHERE empresa_id=? AND competencia=? ORDER BY tipo, "
+                         "CAST(numero AS INTEGER)", (t["empresa_id"], t["competencia"])).fetchall()
+    if not notas:
+        return []
+    numeros = None
+    if t["status"] != "concluida" and any(n["tipo"] == "prestada" and not n["cancelada"] for n in notas):
+        numeros = numeros_nfse_da_pasta(emp, t["competencia"])
+    out = []
+    for n in notas:
+        txt, cls = retro_situacao(n, t["status"], numeros)
+        out.append(dict(n, situacao=txt, classe=cls))
+    return out
+
+
+def retroativas_para_mim():
+    """Notas retroativas não canceladas, sem ciência, de empresas já finalizadas que são minhas ou que eu finalizei."""
+    uid = g.user["id"]
+    return db().execute(
+        "SELECT r.*, e.nome AS empresa, e.codigo, t.finalizado_em, uf.nome AS finalizado_por_nome FROM nfse_retro r "
+        "JOIN empresas e ON e.id=r.empresa_id JOIN tarefas t ON t.empresa_id=r.empresa_id AND "
+        "t.competencia=r.competencia LEFT JOIN usuarios uf ON uf.id=t.finalizado_por "
+        "WHERE r.cancelada=0 AND r.ciente_em IS NULL AND t.status='concluida' AND "
+        f"(t.finalizado_por=? OR {sql_minhas('r.empresa_id', 'r.competencia', uid)}) "
+        "ORDER BY r.competencia DESC, e.nome, CAST(r.numero AS INTEGER) LIMIT 300", (uid,)).fetchall()
+
+
+@app.route("/retroativas", methods=["GET", "POST"])
+@login_required
+def retroativas():
+    if request.method == "POST":
+        acao = request.form.get("acao", "")
+        if acao == "importar":
+            f = request.files.get("arquivo")
+            if not f or not f.filename.lower().endswith(".xlsx"):
+                flash("Escolha a planilha .xlsx de NFS-e retroativas.", "erro")
+                return redirect(url_for("retroativas"))
+            pasta = os.path.join(DATA_DIR, "retroativas_importadas")
+            os.makedirs(pasta, exist_ok=True)
+            destino = os.path.join(pasta, datetime.now().strftime("%Y%m%d_%H%M%S_") +
+                                   re.sub(r"[^\w.\- ]", "_", os.path.basename(f.filename)))
+            f.save(destino)
+            try:
+                total, novas, fechadas, sem_emp = importar_retroativas(f.filename, destino)
+            except Exception as e:
+                db().rollback()
+                flash(f"Não consegui importar: {e}", "erro")
+                return redirect(url_for("retroativas"))
+            db().commit()
+            flash(f"{total} nota(s) lida(s), {novas} nova(s). {fechadas} em empresa já finalizada (quem finalizou e "
+                  f"os responsáveis foram avisados no início). {sem_emp} de CNPJ sem empresa cadastrada."
+                  + (" As demais já tinham sido importadas antes." if total > novas else ""), "ok")
+            return redirect(url_for("retroativas"))
+        if acao == "ciente":
+            ids = [int(i) for i in request.form.getlist("retro_ids") if i.isdigit()]
+            n = 0
+            for r in db().execute(f"SELECT * FROM nfse_retro WHERE ciente_em IS NULL AND id IN "
+                                  f"({','.join('?' * len(ids)) or 'NULL'})", ids).fetchall():
+                if r["empresa_id"] and pode_acessar(r["empresa_id"], r["competencia"]) or pode("ver_todas"):
+                    db().execute("UPDATE nfse_retro SET ciente_por=?, ciente_em=? WHERE id=?",
+                                 (g.user["id"], agora(), r["id"]))
+                    log("Ciente de NFS-e retroativa", r["empresa_id"], r["competencia"], f"Nota {r['numero']}")
+                    n += 1
+            db().commit()
+            flash(f"{n} nota(s) marcada(s) como conferida(s)." if n else "Marque ao menos uma nota.", "ok" if n else "erro")
+            return redirect(interno(request.form.get("voltar"), url_for("retroativas")))
+        abort(400)
+    filtro = request.args.get("f", "atencao")
+    busca = request.args.get("q", "").strip()
+    sql = ("SELECT r.*, e.nome AS empresa, e.codigo, t.status AS t_status, uc.nome AS ciente_nome FROM nfse_retro r "
+           "LEFT JOIN empresas e ON e.id=r.empresa_id LEFT JOIN tarefas t ON t.empresa_id=r.empresa_id AND "
+           "t.competencia=r.competencia LEFT JOIN usuarios uc ON uc.id=r.ciente_por WHERE 1=1")
+    args = []
+    if not pode("ver_todas"):
+        sql += (f" AND (t.finalizado_por={int(g.user['id'])} OR "
+                f"{sql_minhas('r.empresa_id', 'r.competencia', g.user['id'])})")
+    if busca:
+        sql += " AND (e.nome LIKE ? OR r.nome_empresa LIKE ? OR r.numero LIKE ? OR r.cnpj_empresa LIKE ?)"
+        args += [f"%{busca}%"] * 4
+    rows = db().execute(sql + " ORDER BY r.competencia DESC, COALESCE(e.nome, r.nome_empresa), r.tipo, "
+                        "CAST(r.numero AS INTEGER) LIMIT 2000", args).fetchall()
+    cache, lista = {}, []
+    for n in rows:
+        numeros = None
+        if n["empresa_id"] and n["t_status"] != "concluida" and n["tipo"] == "prestada" and not n["cancelada"]:
+            k = (n["empresa_id"], n["competencia"])
+            if k not in cache:
+                emp = db().execute("SELECT * FROM empresas WHERE id=?", (n["empresa_id"],)).fetchone()
+                cache[k] = numeros_nfse_da_pasta(emp, n["competencia"])
+            numeros = cache[k]
+        txt, cls = retro_situacao(n, n["t_status"], numeros)
+        if filtro == "atencao" and cls not in ("erro", "info"):
+            continue
+        lista.append(dict(n, situacao=txt, classe=cls))
+    imps = db().execute("SELECT i.*, u.nome AS usuario FROM nfse_retro_importacoes i LEFT JOIN usuarios u "
+                        "ON u.id=i.usuario_id ORDER BY i.id DESC LIMIT 10").fetchall()
+    return render_template("retroativas.html", lista=lista, filtro=filtro, busca=busca, imps=imps)
 
 
 @app.route("/competencia/fechar", methods=["POST"])
@@ -2949,7 +3435,7 @@ def email_ou_404(eid):
                      "WHERE m.id=?", (eid,)).fetchone()
     if m is None:
         abort(404)
-    if not pode_acessar(m["empresa_id"]):
+    if not pode_acessar(m["empresa_id"], m["competencia"]):
         abort(403)
     return m
 
@@ -3040,8 +3526,7 @@ def n_rascunhos():
     sql = "SELECT COUNT(*) FROM emails m WHERE m.status<>'enviado'"
     if pode("ver_todas"):
         return db().execute(sql).fetchone()[0]
-    return db().execute(sql + " AND m.empresa_id IN (SELECT empresa_id FROM usuario_empresa WHERE usuario_id=?)",
-                        (g.user["id"],)).fetchone()[0]
+    return db().execute(sql + " AND " + sql_minhas("m.empresa_id", "m.competencia", g.user["id"])).fetchone()[0]
 
 
 @app.route("/emails")
@@ -3060,8 +3545,7 @@ def emails():
     elif status == "enviados":
         sql += " AND m.status='enviado'"
     if not pode("ver_todas"):
-        sql += " AND m.empresa_id IN (SELECT empresa_id FROM usuario_empresa WHERE usuario_id=?)"
-        args.append(g.user["id"])
+        sql += " AND " + sql_minhas("m.empresa_id", "m.competencia", g.user["id"])
     rows = db().execute(sql + " ORDER BY m.id DESC LIMIT 500", args).fetchall()
     # v1.16: o contador do menu soma todas as competências; avisa quantos rascunhos estão em outras
     outras = []
@@ -3069,8 +3553,7 @@ def emails():
         q = ("SELECT m.competencia, COUNT(*) FROM emails m WHERE m.status<>'enviado' AND m.competencia<>?")
         a2 = [comp_atual()]
         if not pode("ver_todas"):
-            q += " AND m.empresa_id IN (SELECT empresa_id FROM usuario_empresa WHERE usuario_id=?)"
-            a2.append(g.user["id"])
+            q += " AND " + sql_minhas("m.empresa_id", "m.competencia", g.user["id"])
         outras = db().execute(q + " GROUP BY m.competencia ORDER BY m.competencia DESC", a2).fetchall()
     return render_template("emails.html", rows=rows, status=status, todas=todas, outras=outras)
 
@@ -4274,7 +4757,7 @@ def backup():
             return redirect(url_for("backup"))
         ensure_tarefas(comp)
         ids = None if todas else [r[0] for r in db().execute(
-            "SELECT empresa_id FROM usuario_empresa WHERE usuario_id=?", (g.user["id"],))]
+            "SELECT e.id FROM empresas e WHERE " + sql_minhas("e.id", ":c", g.user["id"]), {"c": comp})]
         if ids is not None and not ids:
             flash("Você não tem empresas atribuídas.", "erro")
             return redirect(url_for("backup"))

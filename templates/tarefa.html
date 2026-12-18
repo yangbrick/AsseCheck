@@ -16,6 +16,34 @@
   <span>Checklist: <strong id="progresso">{{ tf.feitos if tf else 0 }}/{{ tf.n_itens if tf else itens|length }}</strong></span>
 </div>
 
+{% for em in emprestimos_t %}
+<div class="aviso info">{{ ic('aviso') }} Empresa emprestada por <strong>{{ em.dono }}</strong> para <strong>{{ em.para }}</strong>
+  de {{ em.comp_ini|comp }} até {{ em.comp_fim|comp }}{% if em.cancelado_em %} (o dono cancelou; fica com {{ em.para }} até ser devolvida){% endif %}.
+  <a href="{{ url_for('emprestimos') }}">Ver empréstimos</a></div>
+{% endfor %}
+{% if retro %}
+{% set ruins = retro|selectattr('classe', 'equalto', 'erro')|list %}
+<div class="aviso {{ 'erro' if ruins else 'info' }}">
+  <strong>{{ ic('aviso') }} NFS-e retroativas desta competência ({{ retro|length }})</strong>{% if t.status == 'concluida' %}: emitidas depois que a empresa foi finalizada{% endif %}
+  <form method="post" action="{{ url_for('retroativas') }}">
+    <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="acao" value="ciente">
+    <input type="hidden" name="voltar" value="{{ url_for('tarefa', empresa_id=emp.id) }}">
+    <table class="tabela compacta">
+      <thead><tr><th class="chk"></th><th>Nota</th><th>Tipo</th><th>Contraparte</th><th class="n">Valor</th><th>Data</th><th>Emitida em</th><th>Situação</th></tr></thead>
+      <tbody>
+      {% for r in retro %}
+      <tr><td class="chk">{% if t.status == 'concluida' and not r.ciente_em and not r.cancelada %}<input type="checkbox" name="retro_ids" value="{{ r.id }}" checked>{% endif %}</td>
+        <td>{{ r.numero }}</td><td>{{ 'Prestada' if r.tipo == 'prestada' else 'Tomada' }}{{ ' (exterior)' if r.exterior }}</td>
+        <td><small>{{ r.contraparte }}</small></td><td class="n">R$ {{ r.valor|brl }}</td><td>{{ r.data }}</td><td>{{ r.emissao }}</td>
+        <td><span class="retro-{{ r.classe }}">{{ r.situacao }}</span></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if t.status == 'concluida' and retro|selectattr('ciente_em', 'none')|rejectattr('cancelada')|list %}<button class="btn">Marcar como conferidas</button>{% endif %}
+  </form>
+</div>
+{% endif %}
+{% if trava_emp %}<div class="aviso erro">{{ trava_emp }}</div>{% endif %}
 {% if s and s.sem_anexos %}
 <div class="aviso erro aviso-anexo">{{ ic('aviso') }} <strong>Empresa sem anexo do Simples configurado.</strong>
   Ela precisa ser parametrizada nas configurações da empresa (marcar em qual anexo fatura) para calcular faturamento, RBT12 e alíquota.
@@ -89,7 +117,7 @@
       <small>A empresa está finalizada: só dá para editar depois que um supervisor aprovar a reabertura.</small>
       {% endif %}
     {% else %}
-      <button class="btn primario" name="acao" value="finalizar" onclick="return confirm('Finalizar esta empresa? Será registrado seu usuário, a data e o tempo total.')">{{ ic('ok') }} Finalizar empresa</button>
+      <button class="btn primario" name="acao" value="finalizar" onclick="return confirm({{ (alerta_finalizar ~ 'Finalizar esta empresa? Será registrado seu usuário, a data e o tempo total.')|tojson|forceescape }})">{{ ic('ok') }} Finalizar empresa</button>
       <span id="salvando" class="salvando"></span>
     {% endif %}
   </div>
