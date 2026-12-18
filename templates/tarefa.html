@@ -12,6 +12,7 @@
   {% if t.iniciado_em %}<span>Início: {{ t.iniciado_em|dt }}{{ ' por ' ~ tf.iniciado_por_nome if tf and tf.iniciado_por_nome }}</span>{% endif %}
   {% if t.finalizado_em %}<span>Fim: {{ t.finalizado_em|dt }}{{ ' por ' ~ tf.finalizado_por_nome if tf and tf.finalizado_por_nome }}</span>{% endif %}
   {% if t.iniciado_em %}<span><strong>Tempo: {{ t|dur }}</strong>{{ ' (em andamento)' if t.status != 'concluida' }}</span>{% endif %}
+  {% if not s %}<span>{% include "_botoes_pasta.html" %}</span>{% endif %}
   <span>Checklist: <strong id="progresso">{{ tf.feitos if tf else 0 }}/{{ tf.n_itens if tf else itens|length }}</strong></span>
 </div>
 
@@ -209,6 +210,7 @@
   <p><a class="btn primario" href="{{ url_for('pedir_cadastro', empresa_id=emp.id) }}">Pedir para marcar os anexos</a></p>
   <p><small>Você não tem permissão para alterar o cadastro: o pedido vai para um supervisor aprovar.</small></p>
   {% endif %}
+  {% include "_botoes_pasta.html" %}
 </aside>
 {% else %}
 <aside class="balao" id="balao-simples" data-url="{{ url_for('faturamento', empresa_id=emp.id) }}" data-csrf="{{ csrf() }}">
@@ -224,15 +226,23 @@
       <input class="fat" data-campo="exportacao_{{ c.anexo }}" inputmode="decimal" value="{{ c.exportacao_valor|brl if c.exportacao_valor is not none }}" placeholder="0,00" {{ 'disabled' if fechada }}></label>
     {% endif %}
     {% endfor %}
-    <label>RBT12 {% if s.modo == 'automatico' %}<small>(automático)</small>{% else %}<small>(opcional)</small>{% endif %}
+    <label>RBT12{{ ' mercado interno' if emp.exportacao }} {% if s.modo == 'automatico' %}<small>(automático)</small>{% else %}<small>(opcional)</small>{% endif %}
       <input class="fat" data-campo="rbt12" inputmode="decimal"
         value="{{ (s.rbt12|brl) if s.modo == 'automatico' else (s.rbt12_informado|brl if s.rbt12_informado is not none) }}"
         placeholder="em branco = proporcional" {{ 'disabled' if fechada or s.modo == 'automatico' }}
-        title="{{ 'Já há 12 fechamentos: o RBT12 é calculado sozinho' if s.modo == 'automatico' else 'Receita bruta dos 12 meses anteriores' }}"></label>
+        title="{{ 'Já há 12 fechamentos: o RBT12 é calculado sozinho' if s.modo == 'automatico' else 'Receita bruta dos 12 meses anteriores' ~ (' no mercado interno' if emp.exportacao else '') }}"></label>
+    {% if emp.exportacao %}
+    <label>RBT12 exportação {% if s.modo == 'automatico' %}<small>(automático)</small>{% else %}<small>(opcional)</small>{% endif %}
+      <input class="fat" data-campo="rbt12_ext" inputmode="decimal"
+        value="{{ (s.rbt12_ext|brl) if s.modo == 'automatico' else (s.rbt12_ext_informado|brl if s.rbt12_ext_informado is not none) }}"
+        placeholder="em branco = proporcional" {{ 'disabled' if fechada or s.modo == 'automatico' }}
+        title="{{ 'Já há 12 fechamentos: o RBT12 é calculado sozinho' if s.modo == 'automatico' else 'Receita de exportação dos 12 meses anteriores' }}"></label>
+    {% endif %}
   </div>
   <p class="salvando" id="balao-status"></p>
   <div id="simples-resultado">{% include "_simples_resultado.html" %}</div>
   <p class="balao-rodape"><small>Cálculo pela LC 123/2006 (Anexos I a V). Fator R não é calculado: o anexo é o do cadastro.</small></p>
+  {% include "_botoes_pasta.html" %}
 </aside>
 {% endif %}
 </div>

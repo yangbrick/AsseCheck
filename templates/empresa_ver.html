@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ e.nome }}{% endblock %}
+{% block content %}
+<p class="migalha"><a href="{{ url_for('todas_empresas') }}">{{ ic('voltar') }} Todas as empresas</a></p>
+<h1>{{ e.codigo ~ ' · ' if e.codigo }}{{ e.nome }} <small>{{ 'ativa' if e.ativa else 'inativa' }}</small></h1>
+<div class="info-tarefa">
+  <span>Responsáveis: <strong>{{ e.responsaveis or 'nenhum' }}</strong></span>
+  {% if t %}<span>Competência {{ comp|comp }}: <span class="st {{ t.status }}">{{ STATUS_TAREFA[t.status] }}</span></span>{% endif %}
+  {% if pode_acessar(e.id) %}<span><a href="{{ url_for('tarefa', empresa_id=e.id) }}">abrir checklist</a></span>{% endif %}
+  {% if pode_editar_empresa(e.id) %}<span><a href="{{ url_for('admin_empresa', eid=e.id) }}">editar cadastro</a></span>{% endif %}
+</div>
+<div class="ficha">
+  <dl>
+    <dt>CNPJ</dt><dd>{{ e.cnpj or '—' }}</dd>
+    <dt>Regime</dt><dd>{{ e.regime or '—' }}</dd>
+    <dt>Cidade / UF</dt><dd>{{ e.cidade or '—' }}{{ ' / ' ~ e.uf if e.uf }}</dd>
+    <dt>E-mail</dt><dd>{{ e.email or '—' }}{{ ' (sem e-mail para esta empresa)' if e.sem_email }}</dd>
+    <dt>Anexos do Simples</dt><dd>{% for a in anexos_e %}{{ ANEXOS[a] }}{{ ', ' if not loop.last }}{% else %}—{% endfor %}{{ ' · exportação' if e.exportacao }}</dd>
+    <dt>Obrigações</dt><dd>{{ obrigacoes|join(', ') or '—' }}</dd>
+    <dt>Modelo de checklist</dt><dd>{{ modelo }}</dd>
+    <dt>Pasta</dt><dd>{{ e.pasta or '—' }}</dd>
+    <dt>Pasta de notas</dt><dd>{{ e.pasta_notas or '—' }}</dd>
+    <dt>Certificado digital</dt><dd>{{ e.certificado or '—' }}</dd>
+  </dl>
+</div>
+<h2 id="obs">Observações <small>visíveis para todos</small></h2>
+<form method="post" class="form-col estreito">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="acao" value="obs_nova">
+  <textarea name="texto" rows="3" placeholder="Escreva uma observação sobre a empresa (fica com seu nome e a data)" required></textarea>
+  <button class="btn primario">Adicionar observação</button>
+</form>
+<ul class="lista-obs">
+{% for o in obs %}
+  <li><div class="obs-texto">{{ o.texto }}</div>
+    <small>{{ o.autor or '?' }} · {{ o.criado_em|dt }}</small>
+    <form method="post" class="inline" onsubmit="return confirm('Apagar esta observação?')">
+      <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="acao" value="obs_apagar"><input type="hidden" name="obs_id" value="{{ o.id }}">
+      <button class="link" title="Apagar">{{ ic('lixeira') }} apagar</button></form></li>
+{% else %}<li class="vazio">Nenhuma observação.</li>
+{% endfor %}
+</ul>
+{% endblock %}

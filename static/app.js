@@ -29,6 +29,15 @@
     if (!n) { alert('Selecione ao menos uma empresa.'); return false; }
     if (!acao || !acao.value) { alert('Escolha a ação em lote.'); return false; }
     var txt = acao.options[acao.selectedIndex].text;
+    if (acao.value === 'apagar') {  // v1.16: apagar de vez pede para digitar APAGAR
+      var r = prompt('Apagar de vez ' + n + ' empresa(s) inativa(s), com todas as competências, checklists e e-mails delas?\n' +
+        'Antes é feita uma cópia do banco em backups_automaticos.\n\nDigite APAGAR para confirmar:');
+      if (!r || r.trim().toUpperCase() !== 'APAGAR') return false;
+      var f = acao.form, c = f.querySelector('input[name=confirma]');
+      if (!c) { c = document.createElement('input'); c.type = 'hidden'; c.name = 'confirma'; f.appendChild(c); }
+      c.value = 'APAGAR';
+      return true;
+    }
     return confirm('Aplicar "' + txt + '" em ' + n + ' empresa(s)?');
   };
 
@@ -190,30 +199,10 @@
       guarda();
     }
     function insere(html) { volta(); document.execCommand('insertHTML', false, html); guarda(); mostraVarsEnvio(); }
-    // v1.13.1: {cumprimento}, {data_envio} e {hora_envio} aparecem já trocados (destacados) no editor;
-    // no texto salvo continuam como variável e são trocados de novo na hora do envio.
-    function valorEnvio(n) {
-      var d = new Date(), h = d.getHours(), z = function (x) { return (x < 10 ? '0' : '') + x; };
-      if (n === 'cumprimento') return h >= 5 && h < 12 ? 'Bom dia' : (h >= 12 && h < 18 ? 'Boa tarde' : 'Boa noite');
-      if (n === 'data_envio') return z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear();
-      return z(h) + ':' + z(d.getMinutes());
-    }
+    // v1.16: {cumprimento}, {data_envio} e {hora_envio} ficam como texto no editor, iguais às outras
+    // variáveis; são trocadas na hora do envio. Textos antigos com a caixinha voltam a ser variável.
     function mostraVarsEnvio() {
-      var re = /\{(cumprimento|data_envio|hora_envio)\}/i, w = document.createTreeWalker(area, NodeFilter.SHOW_TEXT), nos = [], n;
-      while ((n = w.nextNode())) if (re.test(n.nodeValue) && !(n.parentNode.classList && n.parentNode.classList.contains('var-envio'))) nos.push(n);
-      nos.forEach(function (t) {
-        var partes = t.nodeValue.split(/(\{(?:cumprimento|data_envio|hora_envio)\})/i), frag = document.createDocumentFragment();
-        partes.forEach(function (p) {
-          var m = /^\{(cumprimento|data_envio|hora_envio)\}$/i.exec(p);
-          if (!m) { if (p) frag.appendChild(document.createTextNode(p)); return; }
-          var s = document.createElement('span');
-          s.className = 'var-envio'; s.contentEditable = 'false'; s.dataset.var = m[1].toLowerCase();
-          s.title = 'Variável {' + m[1].toLowerCase() + '}: é trocada de novo na hora do envio';
-          s.textContent = valorEnvio(m[1].toLowerCase());
-          frag.appendChild(s);
-        });
-        t.parentNode.replaceChild(frag, t);
-      });
+      area.querySelectorAll('.var-envio').forEach(function (s) { s.replaceWith('{' + s.dataset.var + '}'); });
     }
     function htmlParaSalvar() {
       var c = area.cloneNode(true);
@@ -837,4 +826,43 @@ window.icone = function (n) {
       } catch (e) {}
     }
   });
+  // v1.16: marca o rascunho como editado à mão (depois disso não é mais refeito sozinho ao abrir)
+  var fe = document.getElementById('form-email');
+  if (fe && fe.alterado) {
+    var marca = function (e) { if (e.isTrusted !== false) fe.alterado.value = '1'; };
+    fe.addEventListener('input', marca); fe.addEventListener('change', marca);
+    fe.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('.sugestoes .chip')) fe.alterado.value = '1'; });
+    fe.querySelectorAll('.ed-barra button, .ed-barra select, .ed-assinatura').forEach(function (b) {
+      b.addEventListener('click', function () { fe.alterado.value = '1'; });
+    });
+  }
 })();
+
+// v1.16: botões "Abrir pasta" e "Certificado" da empresa
+(function () {
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.abrir-pasta');
+    if (!b) return;
+    var msg = b.parentNode.querySelector('.abrir-pasta-msg');
+    var fd = new FormData(); fd.append('_csrf', b.dataset.csrf);
+    b.disabled = true;
+    fetch(b.dataset.url, { method: 'POST', body: fd, credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+      b.disabled = false;
+      if (!d.ok) { if (d.configurar) location.href = d.configurar; return; }
+      var txt = d.aviso ? d.aviso + '. ' : '';
+      if (d.aberto) { msg.textContent = txt + 'Aberto no Explorador.'; }
+      else {
+        var c = d.alvo || d.caminho;
+        var copia = navigator.clipboard && window.isSecureContext ? navigator.clipboard.writeText(c) : Promise.reject();
+        copia.catch(function () {
+          var ta = document.createElement('textarea'); ta.value = c; document.body.appendChild(ta); ta.select();
+          try { document.execCommand('copy'); } catch (x) {} ta.remove();
+        }).then(function () {
+          msg.textContent = txt + 'Caminho copiado: ' + c + ' · Abra o Explorador (Win+E), clique na barra de endereço e cole (Ctrl+V).';
+        });
+      }
+      setTimeout(function () { msg.textContent = ''; }, 9000);
+    }).catch(function () { b.disabled = false; msg.textContent = 'Não foi possível abrir.'; });
+  });
+})();
+

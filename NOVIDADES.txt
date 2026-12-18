@@ -1,6 +1,59 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.16 - 18/12/2026
+------------------------
+- Início: cada cartão abre o seu próprio gráfico. Pendentes: a rosca do
+  checklist. Concluídas: % de empresas concluídas nas últimas 6
+  competências. Em andamento: quantas empresas estão com até 25%, 50%, 75%
+  ou 100% do checklist feito. Não iniciadas: quantas ficaram sem iniciar em
+  cada competência. Tempo médio: gráfico novo com as faixas de tempo de
+  fechamento (até 15min, 15 a 30min, 30min a 1h, 1 a 2h, 2 a 4h, mais de
+  4h), comparando a competência atual com as duas anteriores, e o tempo
+  médio de cada uma das últimas 6 competências.
+- Rascunho de e-mail sempre atualizado: enquanto ninguém mexer nele, é
+  refeito pela Configuração de e-mail toda vez que é aberto (assunto, texto,
+  assinatura, Para/Cc/Cco e anexos). Depois de editado à mão, não muda mais
+  sozinho; o botão "Atualizar pela configuração" refaz quando você quiser.
+  Rascunhos que já existiam antes da 1.16 contam como editados.
+- Rascunhos: a lista mostra a competência e a data de criação de cada um.
+  Se houver rascunhos de outras competências, aparece um aviso com quantos
+  são e o link para ver todos (o número do menu E-mails soma todas).
+- {cumprimento}, {data_envio} e {hora_envio} aparecem no editor como texto,
+  iguais às outras variáveis (sem a caixinha azul). Continuam virando Bom
+  dia/Boa tarde/Boa noite, data e hora na hora do envio.
+- E-mail da empresa (Para) condicional, como o Cc: no cadastro da empresa,
+  "Tornar condicional" deixa o endereço assim: exemplo@email.com [DIFAL], e
+  ele só entra no Para quando o DIFAL estiver no e-mail. A condição é
+  mantida no "Para" lembrado depois do envio.
+- Simples com exportação: RBT12 do mercado interno e da exportação
+  separados, cada um com sua faixa e alíquota, e avisos de limite de cada
+  mercado (sublimite de R$ 3,6 mi, limite de R$ 4,8 mi e aviso a partir de
+  80% do sublimite). Dá para informar os dois RBT12 à mão. Aparece no balão
+  da empresa e no backup .xlsx (faixa e alíquota de cada mercado). O RBT12
+  que já tinha sido informado à mão passa a valer como mercado interno.
+  Variáveis: {rbt12} (mercado interno) e {rbt12_externo}.
+- Empresa: campos novos "Pasta de notas" (aceita AAAA, MM, {pasta}... para
+  abrir sempre a da competência) e "Certificado digital". Botões "Abrir
+  pasta" e "Certificado" embaixo do balão do Simples (ou no alto da tela,
+  em empresa sem balão). No computador onde o AsseCheck roda, abrem no
+  Explorador; nos outros da rede, copiam o caminho para colar no Explorador
+  (Win+E). Sem pasta configurada, o botão leva ao cadastro da empresa. Se a
+  pasta do mês ainda não existe, abre a mais próxima que existir.
+- Botão "Apagar empresa" no cadastro (o Inativar continua). Em Cadastros >
+  Empresas, filtrando "Inativas", dá para marcar todas e "Apagar de vez".
+  Pede para digitar APAGAR, faz cópia do banco antes em
+  backups_automaticos (antes_apagar_empresas_...) e registra no log.
+  Só apaga em lote empresas inativas.
+- Tela nova "Todas as empresas" (no menu), para todos: todas as empresas do
+  escritório só para consulta, com responsável, cadastro e observações.
+  Qualquer pessoa adiciona ou apaga observações; cada uma mostra quem
+  escreveu e quando.
+- A barra de cima fica sempre visível ao rolar a página.
+- "Minhas mensagens" saiu da barra de cima e está em Cadastros (todos veem
+  o menu Cadastros). Backup, Trocar senha e Sair ficam no menu com o seu
+  nome. "Configuração de e-mail" não aparece mais cortado no menu.
+
 Versão 1.15 - 18/12/2026
 ------------------------
 - Todas as listas ordenam clicando no título da coluna (Empresa, Cód., CNPJ,

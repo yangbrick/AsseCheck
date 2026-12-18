@@ -1,0 +1,14 @@
+{# v1.16: Abrir pasta de notas e certificado digital da empresa #}
+<div class="botoes-pasta">
+  {% if emp.pasta_notas %}
+  <button type="button" class="btn abrir-pasta" data-url="{{ url_for('abrir_pasta', empresa_id=emp.id, tipo='notas') }}" data-csrf="{{ csrf() }}" title="Pasta de notas de {{ comp|comp }}">{{ ic('pasta') }} Abrir pasta</button>
+  {% elif pode_editar_empresa(emp.id) %}
+  <a class="btn" href="{{ url_for('admin_empresa', eid=emp.id) }}#pastas" title="A pasta de notas ainda não foi configurada: abre o cadastro da empresa">{{ ic('pasta') }} Abrir pasta</a>
+  {% else %}
+  <a class="btn" href="{{ url_for('pedir_cadastro', empresa_id=emp.id) }}" title="A pasta de notas ainda não foi configurada: peça a configuração">{{ ic('pasta') }} Abrir pasta</a>
+  {% endif %}
+  {% if emp.certificado %}
+  <button type="button" class="btn abrir-pasta" data-url="{{ url_for('abrir_pasta', empresa_id=emp.id, tipo='certificado') }}" data-csrf="{{ csrf() }}" title="{{ emp.certificado }}">{{ ic('chave') }} Certificado</button>
+  {% endif %}
+  <span class="abrir-pasta-msg"></span>
+</div>

@@ -19,6 +19,7 @@
   <button class="btn">Filtrar</button>
   <span class="resumo">{{ rows|length }} empresa(s)</span>
 </form>
+{% if mostrar == 'inativas' and rows %}<p><small>Para apagar de vez: marque as empresas (a caixinha do título marca todas), escolha "Apagar de vez" e clique em Aplicar. É feita uma cópia do banco antes.</small></p>{% endif %}
 
 <form method="post">
   <input type="hidden" name="_csrf" value="{{ csrf() }}">
@@ -33,6 +34,7 @@
       <option value="modelo">Trocar modelo de checklist</option>
       <option value="inativar">Inativar</option>
       <option value="ativar">Ativar</option>
+      {% if mostrar == 'inativas' %}<option value="apagar">Apagar de vez (inativas)</option>{% endif %}
     </select>
     <span class="opc opc-atribuir opc-desatribuir"><select name="usuario_id"><option value="">Usuário…</option>{% for u in usuarios %}<option value="{{ u.id }}">{{ u.nome }}</option>{% endfor %}</select></span>
     <span class="opc opc-regime"><input name="regime_lote" list="regimes" placeholder="Regime"></span>

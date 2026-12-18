@@ -1,4 +1,4 @@
-// AsseCheck 1.11: gráficos que abrem ao clicar nos cartões do início (SVG puro, sem bibliotecas)
+// AsseCheck 1.11 (cada cartão com o seu gráfico desde a 1.16): gráficos que abrem ao clicar nos cartões do início (SVG puro, sem bibliotecas)
 (function () {
   var fonte = document.getElementById('dados-graficos');
   if (!fonte) return;
@@ -107,10 +107,75 @@
     }).slice(0, 40);
   }
 
+  // ---------- v1.16: colunas (uma ou várias séries por grupo) ----------
+  function colunas(grupos, series, opc) {
+    // grupos: [{rot, valores:[...], dicas:[...]}]; series: [{nome, cor}]
+    opc = opc || {};
+    var max = 0;
+    grupos.forEach(function (g) { g.valores.forEach(function (v) { max = Math.max(max, v || 0); }); });
+    if (!max) return '<p class="vazio">' + (opc.vazio || 'Sem dados ainda.') + '</p>';
+    if (opc.max) max = opc.max;
+    var W = 560, H = 190, base = 160, topo = 14, esq = 8, larg = (W - esq * 2) / grupos.length;
+    var ns = series.length, lb = Math.min(38, (larg - 14) / ns);
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="colunas" preserveAspectRatio="xMidYMid meet">';
+    svg += '<line x1="0" x2="' + W + '" y1="' + base + '" y2="' + base + '" class="col-eixo"/>';
+    grupos.forEach(function (g, gi) {
+      var x0 = esq + gi * larg + (larg - lb * ns) / 2;
+      g.valores.forEach(function (v, si) {
+        var h = (v || 0) / max * (base - topo), x = x0 + si * lb, cor = series[si].cor;
+        svg += '<rect class="col-barra" x="' + (x + 2) + '" width="' + (lb - 4) + '" y="' + base + '" height="0" data-y="' + (base - h) + '" data-h="' + h +
+          '" fill="' + cor + '" style="transition-delay:' + (gi * 50 + si * 30) + 'ms" data-dica="' + esc(g.dicas ? g.dicas[si] : '') + '"/>';
+        if (v) svg += '<text class="col-val" x="' + (x + lb / 2) + '" y="' + (base - h - 4) + '">' + esc(opc.fmt ? opc.fmt(v) : v) + '</text>';
+      });
+      svg += '<text class="col-rot" x="' + (esq + gi * larg + larg / 2) + '" y="' + (base + 18) + '"' + (g.atual ? ' font-weight="700"' : '') + '>' + esc(g.rot) + '</text>';
+    });
+    svg += '</svg>';
+    var leg = series.length > 1 ? '<ul class="legenda linha">' + series.map(function (x) { return '<li><i style="background:' + x.cor + '"></i>' + esc(x.nome) + '</li>'; }).join('') + '</ul>' : '';
+    return '<div class="bloco-colunas">' + (opc.titulo ? '<p class="rot-ed">' + opc.titulo + '</p>' : '') + svg + leg + '</div>';
+  }
+
+  function graficoPrincipal(escopo, metrica) {
+    var hist = (escopo === 'geral' ? D.hist_geral : D.hist_meu) || [];
+    var r = escopo === 'geral' ? D.geral : D.meu;
+    var ult = hist.length - 1;
+    if (metrica === 'concluidas') {
+      return colunas(hist.map(function (h, i) {
+        return { rot: h.rot, atual: i === ult, valores: [h.pct], dicas: ['<b>' + h.rot + '</b><br>' + h.concluidas + ' de ' + h.total + ' empresas concluídas (' + pct(h.pct) + '%)'] };
+      }), [{ nome: 'Concluídas', cor: CORES.concluida }], { max: 100, fmt: function (v) { return pct(v) + '%'; }, titulo: 'Concluídas por competência <small>(% das empresas)</small>' });
+    }
+    if (metrica === 'nao_iniciadas') {
+      return colunas(hist.map(function (h, i) {
+        return { rot: h.rot, atual: i === ult, valores: [h.nao_iniciadas], dicas: ['<b>' + h.rot + '</b><br>' + h.nao_iniciadas + ' de ' + h.total + ' empresas não iniciadas'] };
+      }), [{ nome: 'Não iniciadas', cor: CORES.pendente }], { titulo: 'Não iniciadas por competência', vazio: 'Nenhuma empresa sem iniciar nas últimas competências.' });
+    }
+    if (metrica === 'andamento') {
+      var p = (escopo === 'geral' ? D.prog_geral : D.prog_meu) || [0, 0, 0, 0];
+      var rots = ['até 25%', '25 a 50%', '50 a 75%', '75 a 100%'];
+      return colunas(p.map(function (v, i) {
+        return { rot: rots[i], valores: [v], dicas: ['<b>Checklist ' + rots[i] + ' feito</b><br>' + v + ' empresa' + (v === 1 ? '' : 's') + ' em andamento'] };
+      }), [{ nome: 'Em andamento', cor: CORES.andamento }], { titulo: 'Empresas em andamento pelo quanto do checklist já foi feito', vazio: 'Nenhuma empresa em andamento agora.' });
+    }
+    if (metrica === 'tempo') {
+      var ult3 = hist.slice(-3), cores = ['#c5cdf3', '#8d9ce6', '#4257c9'];
+      var grupos = (D.faixas || []).map(function (f, fi) {
+        return { rot: f, valores: ult3.map(function (h) { return h.faixas[fi]; }),
+          dicas: ult3.map(function (h) { return '<b>' + h.rot + ' · ' + f + '</b><br>' + h.faixas[fi] + ' de ' + h.com_tempo + ' empresas concluídas'; }) };
+      });
+      var faixasHtml = colunas(grupos, ult3.map(function (h, i) { return { nome: h.rot + (i === ult3.length - 1 ? ' (atual)' : ''), cor: cores[3 - ult3.length + i] }; }),
+        { titulo: 'Tempo de fechamento por faixa <small>(empresas concluídas, comparando com os meses anteriores)</small>', vazio: 'Ainda não há empresas concluídas com tempo registrado.' });
+      var medias = colunas(hist.map(function (h, i) {
+        return { rot: h.rot, atual: i === ult, valores: [Math.round(h.tempo_medio_seg / 60)], dicas: ['<b>' + h.rot + '</b><br>Tempo médio ' + (h.tempo_medio || '—') + ' · ' + h.com_tempo + ' empresas'] };
+      }), [{ nome: 'Tempo médio', cor: '#5b6fd6' }], { titulo: 'Tempo médio por competência', fmt: function (v) { return dur(v * 60); } });
+      return faixasHtml + medias;
+    }
+    return rosca(r);  // pendentes
+  }
+
   function conteudo(escopo, metrica) {
     var r = escopo === 'geral' ? D.geral : D.meu;
     var h = '<div class="topo-painel"><h3>' + TITULOS[metrica] + (escopo === 'geral' ? ' · escritório' : ' · minhas empresas') +
-      '</h3><button type="button" class="fechar" title="Fechar"><svg class="ic" aria-hidden="true"><use href="/static/icones.svg#fechar"/></svg></button></div><div class="graficos">' + rosca(r);
+      '</h3><button type="button" class="fechar" title="Fechar"><svg class="ic" aria-hidden="true"><use href="/static/icones.svg#fechar"/></svg></button></div><div class="graficos graficos-' + metrica + '">' +
+      '<div class="bloco-principal">' + graficoPrincipal(escopo, metrica) + '</div>';
     if (escopo === 'geral' && D.equipe) {
       var lin = linhasEquipe(metrica);
       h += '<div class="bloco-barras"><p class="rot-ed">Por pessoa <small>(passe o mouse para detalhes, clique para ver as empresas)</small></p>' +
@@ -132,6 +197,7 @@
         });
         painel.querySelectorAll('.enche').forEach(function (b) { b.style.width = b.style.getPropertyValue('--w'); });
         painel.querySelectorAll('.rosca-parte').forEach(function (c) { c.setAttribute('stroke-dasharray', c.getAttribute('data-final')); });
+        painel.querySelectorAll('.col-barra').forEach(function (c) { c.setAttribute('y', c.getAttribute('data-y')); c.setAttribute('height', c.getAttribute('data-h')); });
       });
     });
   }

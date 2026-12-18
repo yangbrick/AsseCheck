@@ -1,22 +1,35 @@
+{% if s.exportacao %}
+<div class="rbt-linha"><span>RBT12 mercado interno</span><strong>R$ {{ s.rbt12|brl }}</strong></div>
+<div class="rbt-linha"><span>RBT12 exportação</span><strong>R$ {{ s.rbt12_ext|brl }}</strong></div>
+<p class="rbt-modo"><small>Cada mercado tem sua própria faixa e seus próprios limites (sublimite de R$ 3,6 mi e limite de R$ 4,8 mi em cada um).</small></p>
+{% else %}
 <div class="rbt-linha">
   <span>RBT12 usado</span><strong>R$ {{ s.rbt12|brl }}</strong>
 </div>
+{% endif %}
 <p class="rbt-modo">
 {% if s.modo == 'automatico' %}Calculado pelos 12 fechamentos anteriores.
-{% elif s.modo == 'informado' %}Informado manualmente ({{ s.n_meses }} de 12 meses no sistema).
+{% elif s.modo == 'informado' %}Informado manualmente ({{ s.n_meses }} de 12 meses no sistema){{ '; o que ficou em branco é proporcional' if s.exportacao and (s.rbt12_informado is none or s.rbt12_ext_informado is none) }}.
 {% else %}Proporcional, como empresa em início de atividade{% if s.n_meses %}: média dos {{ s.n_meses }} mês(es) anteriores × 12{% else %}: receita do mês × 12{% endif %}. Informe o RBT12 se a empresa for mais antiga.
 {% endif %}
 </p>
 {% for c in s.calc %}
 <div class="calc-anexo">
-  <div class="calc-tit">Anexo {{ c.anexo }} <small>{{ c.faixa ~ 'ª faixa' if c.faixa else 'acima de 4,8 mi' }}</small></div>
-  <table>
+  <div class="calc-tit">Anexo {{ c.anexo }} <small>{{ c.faixa ~ 'ª faixa' if c.faixa else 'acima de 4,8 mi' }}{% if s.exportacao %} interno · {{ c.faixa_exportacao ~ 'ª faixa' if c.faixa_exportacao else 'acima de 4,8 mi' }} exportação{% endif %}</small></div>
+  <table class="{{ 'tres' if s.exportacao }}">
+    {% if s.exportacao %}
+    <tr><th></th><th>Interno</th><th>Exportação</th></tr>
+    <tr><td>Alíquota nominal</td><td>{{ c.aliquota_nominal|pct }}</td><td>{{ c.aliquota_nominal_exportacao|pct }}</td></tr>
+    <tr><td>Parcela a deduzir</td><td>R$ {{ c.parcela_deduzir|brl }}</td><td>R$ {{ c.parcela_deduzir_exportacao|brl }}</td></tr>
+    <tr><td>Alíquota efetiva</td><td><strong>{{ c.aliquota_efetiva|pct }}</strong></td><td>{{ c.aliquota_efetiva_externo|pct }}</td></tr>
+    <tr><td title="Alíquota efetiva da exportação sem as parcelas de PIS, Cofins, IPI, ICMS e ISS">Efetiva exportação</td><td></td><td><strong>{{ c.aliquota_exportacao|pct }}</strong></td></tr>
+    <tr><td>DAS</td><td>R$ {{ c.valor_interno|brl }}</td><td>R$ {{ c.valor_exportacao|brl }}</td></tr>
+    {% else %}
     <tr><td>Alíquota nominal</td><td>{{ c.aliquota_nominal|pct }}</td></tr>
     <tr><td>Parcela a deduzir</td><td>R$ {{ c.parcela_deduzir|brl }}</td></tr>
     <tr><td>Alíquota efetiva</td><td><strong>{{ c.aliquota_efetiva|pct }}</strong></td></tr>
-    {% if emp.exportacao %}<tr><td>Efetiva exportação</td><td>{{ c.aliquota_exportacao|pct }}</td></tr>{% endif %}
     <tr><td>DAS mercado interno</td><td>R$ {{ c.valor_interno|brl }}</td></tr>
-    {% if emp.exportacao %}<tr><td>DAS exportação</td><td>R$ {{ c.valor_exportacao|brl }}</td></tr>{% endif %}
+    {% endif %}
   </table>
 </div>
 {% endfor %}
@@ -26,6 +39,10 @@
 <details class="hist12">
   <summary>Últimos 12 meses ({{ s.n_meses }}/12)</summary>
   <table>
+  {% if s.exportacao %}<tr><th></th><th>Interno</th><th>Exportação</th></tr>
+  {% for h in s.historico %}<tr><td>{{ h.comp|comp }}</td><td>{{ ('R$ ' ~ (h.interno|brl)) if h.interno is not none else '—' }}</td><td>{{ ('R$ ' ~ (h.externo|brl)) if h.externo is not none else '—' }}</td></tr>{% endfor %}
+  {% else %}
   {% for h in s.historico %}<tr><td>{{ h.comp|comp }}</td><td>{{ ('R$ ' ~ (h.valor|brl)) if h.valor is not none else '—' }}</td></tr>{% endfor %}
+  {% endif %}
   </table>
 </details>

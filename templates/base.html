@@ -13,27 +13,27 @@
   <nav>
     <a href="{{ url_for('dashboard') }}" class="{{ 'ativo' if request.endpoint=='dashboard' }}">Início</a>
     <a href="{{ url_for('empresas') }}" class="{{ 'ativo' if request.endpoint in ('empresas','tarefa') }}">Empresas</a>
+    <a href="{{ url_for('todas_empresas') }}" class="{{ 'ativo' if request.endpoint in ('todas_empresas','empresa_ver') }}" title="Todas as empresas do escritório, com responsável e observações">Todas as empresas</a>
     {% if pode('reabrir') or pode('empresas') %}
     <a href="{{ url_for('pedidos') }}" class="{{ 'ativo' if request.endpoint=='pedidos' }}">Pedidos <span class="badge" id="badge-pedidos" {{ 'hidden' if not n_pedidos }}>{{ n_pedidos }}</span></a>
     {% endif %}
-    <a href="{{ url_for('emails') }}" class="{{ 'ativo' if request.endpoint in ('emails','email_editar') }}">E-mails <span class="badge" id="badge-rascunhos" {{ 'hidden' if not n_rascunhos }}>{{ n_rascunhos }}</span></a>
+    <a href="{{ url_for('emails') }}" class="{{ 'ativo' if request.endpoint in ('emails','email_editar') }}" title="O número mostra os rascunhos não enviados de todas as competências">E-mails <span class="badge" id="badge-rascunhos" {{ 'hidden' if not n_rascunhos }}>{{ n_rascunhos }}</span></a>
     {% if pode('relatorios') %}
     <a href="{{ url_for('relatorio') }}" class="{{ 'ativo' if request.endpoint=='relatorio' }}">Relatório</a>
     {% endif %}
     {% if pode('ver_logs') %}
     <a href="{{ url_for('logs') }}" class="{{ 'ativo' if request.endpoint=='logs' }}">Logs</a>
     {% endif %}
-    {% if pode('empresas') or pode('usuarios') or pode('checklist_modelo') or pode('config_email') %}
     <span class="menu">
-      <a href="#" class="{{ 'ativo' if request.endpoint and request.endpoint.startswith('admin') }}">Cadastros {{ ic('abre') }}</a>
+      <a href="#" class="{{ 'ativo' if request.endpoint and (request.endpoint.startswith('admin') or request.endpoint=='mensagens') }}">Cadastros {{ ic('abre') }}</a>
       <span class="sub">
         <a href="{{ url_for('admin_empresas') }}">{{ 'Empresas' if pode('empresas') else 'Minhas empresas' }}</a>
         {% if pode('usuarios') %}<a href="{{ url_for('admin_usuarios') }}">Usuários e permissões</a>{% endif %}
         {% if pode('checklist_modelo') %}<a href="{{ url_for('admin_checklist') }}">Modelos de checklist</a>{% endif %}
-        {% if pode('config_email') %}<a href="{{ url_for('admin_email') }}">Configuração de e-mail</a>{% endif %}
+        {% if pode('config_email') %}<a href="{{ url_for('admin_email') }}">Configuração de e&#8209;mail</a>{% endif %}
+        <a href="{{ url_for('mensagens') }}" title="Mensagens prontas, assinatura e servidor de envio">Minhas mensagens</a>
       </span>
     </span>
-    {% endif %}
   </nav>
   <form method="post" action="{{ url_for('set_competencia') }}" class="comp">
     <input type="hidden" name="_csrf" value="{{ csrf() }}">
@@ -45,12 +45,13 @@
       title="Digite a competência (MM/AAAA) e aperte Enter" autocomplete="off" class="comp-digitada">
     <button type="button" class="passo" onclick="this.form.passo.value='1';this.form.submit()" title="Competência seguinte">{{ ic('proximo') }}</button>
   </form>
-  <div class="quem">
-    <span>{{ user.nome }}{% if user.perfil!='usuario' %} <small class="tag">{{ PERFIS[user.perfil]|lower }}</small>{% endif %}</span>
-    <a href="{{ url_for('backup') }}" title="Baixar backup em Excel (.xlsx)">Backup</a>
-    <a href="{{ url_for('mensagens') }}" title="Mensagens prontas e assinatura de e-mail">Minhas mensagens</a>
-    <a href="{{ url_for('trocar_senha') }}">Senha</a>
-    <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="_csrf" value="{{ csrf() }}"><button class="link">Sair</button></form>
+  <div class="quem menu menu-dir">
+    <a href="#" title="Backup, senha e sair">{{ user.nome }}{% if user.perfil!='usuario' %} <small class="tag">{{ PERFIS[user.perfil]|lower }}</small>{% endif %} {{ ic('abre') }}</a>
+    <span class="sub">
+      <a href="{{ url_for('backup') }}" title="Baixar backup em Excel (.xlsx)">Backup</a>
+      <a href="{{ url_for('trocar_senha') }}">Trocar senha</a>
+      <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="_csrf" value="{{ csrf() }}"><button class="link sair">Sair</button></form>
+    </span>
   </div>
 </header>
 {% endif %}

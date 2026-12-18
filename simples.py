@@ -101,20 +101,32 @@ def reparticao_efetiva(anexo, rbt12):
     return partes
 
 
-def calcular(anexo, rbt12, receita_interna, receita_exportacao=0.0):
+def calcular(anexo, rbt12, receita_interna, receita_exportacao=0.0, rbt12_externo=None):
+    """rbt12 = RBT12 do mercado interno; rbt12_externo = RBT12 da exportação (mercado externo).
+    Desde a LC 155/2016 cada mercado tem sua própria faixa: a alíquota da receita de exportação é a do
+    RBT12 externo, sem as parcelas de Cofins, PIS, IPI, ICMS e ISS. Sem rbt12_externo, usa o mesmo RBT12."""
+    if rbt12_externo is None:
+        rbt12_externo = rbt12
     f = faixa(rbt12)
     ef = aliquota_efetiva(anexo, rbt12)
-    partes = reparticao_efetiva(anexo, rbt12)
-    ef_exp = ef - sum(partes[t] for t in REDUZ_EXPORTACAO)
+    fx = faixa(rbt12_externo)
+    ef_x = aliquota_efetiva(anexo, rbt12_externo)
+    partes_x = reparticao_efetiva(anexo, rbt12_externo)
+    ef_exp = ef_x - sum(partes_x[t] for t in REDUZ_EXPORTACAO)
     v_int = round(receita_interna * ef / 100, 2)
     v_exp = round(receita_exportacao * ef_exp / 100, 2)
     nominal, pd = ALIQUOTAS[anexo][5 if f is None else f]
+    nominal_x, pd_x = ALIQUOTAS[anexo][5 if fx is None else fx]
     return {
         "anexo": anexo,
         "faixa": None if f is None else f + 1,
         "aliquota_nominal": nominal,
         "parcela_deduzir": pd,
         "aliquota_efetiva": ef,
+        "faixa_exportacao": None if fx is None else fx + 1,
+        "aliquota_nominal_exportacao": nominal_x,
+        "parcela_deduzir_exportacao": pd_x,
+        "aliquota_efetiva_externo": ef_x,
         "aliquota_exportacao": ef_exp,
         "valor_interno": v_int,
         "valor_exportacao": v_exp,
@@ -122,13 +134,17 @@ def calcular(anexo, rbt12, receita_interna, receita_exportacao=0.0):
     }
 
 
-def avisos(rbt12):
+def avisos(rbt12, mercado=""):
+    """Avisos de limite; `mercado` = "mercado interno" ou "exportação" (cada um tem limite próprio)."""
+    nome = f"RBT12 {mercado}" if mercado else "RBT12"
     out = []
     if rbt12 > LIMITES[-1]:
-        out.append("RBT12 acima de R$ 4.800.000,00: excesso de sublimite/limite do Simples. Verifique o desenquadramento.")
+        out.append(f"{nome} acima de R$ 4.800.000,00: excesso de limite do Simples. Verifique o desenquadramento.")
     elif rbt12 > SUBLIMITE:
-        out.append("RBT12 acima do sublimite de R$ 3.600.000,00: ICMS e ISS são recolhidos fora do DAS "
+        out.append(f"{nome} acima do sublimite de R$ 3.600.000,00: ICMS e ISS são recolhidos fora do DAS "
                    "(já descontados da alíquota da 6ª faixa).")
+    elif rbt12 > SUBLIMITE * 0.8:
+        out.append(f"{nome} acima de 80% do sublimite de R$ 3.600.000,00: acompanhe.")
     return out
 
 

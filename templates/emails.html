@@ -11,19 +11,24 @@
   <label class="check"><input type="checkbox" name="todas" value="1" {{ 'checked' if todas }} onchange="this.form.submit()"> Todas as competências</label>
   {% if pode('config_email') %}<a class="btn" href="{{ url_for('admin_email') }}">Configurar e-mail</a>{% endif %}
 </form>
+{% if outras %}
+<div class="aviso info">Também há rascunhos não enviados em outras competências:
+  {% for c, n in outras %}<b>{{ c|comp }}</b> ({{ n }}){{ ', ' if not loop.last }}{% endfor %}.
+  O número no menu E-mails soma todas. <a href="{{ url_for('emails', status='abertos', todas=1) }}">Ver todas as competências</a></div>
+{% endif %}
 <table class="tabela">
-  <thead><tr><th>Empresa</th><th>Comp.</th><th>Para</th><th>Assunto</th><th>Anexos</th><th>Situação</th><th></th></tr></thead>
+  <thead><tr><th>Empresa</th><th>Competência</th><th>Criado em</th><th>Para</th><th>Assunto</th><th>Anexos</th><th>Situação</th><th></th></tr></thead>
   <tbody>
   {% for m in rows %}
     <tr class="clicavel" data-href="{{ url_for('email_editar', eid=m.id) }}">
-      <td>{{ m.codigo ~ ' · ' if m.codigo }}{{ m.empresa }}</td><td>{{ m.competencia|comp }}</td>
+      <td>{{ m.codigo ~ ' · ' if m.codigo }}{{ m.empresa }}</td><td><b>{{ m.competencia|comp }}</b></td><td><small>{{ m.criado_em|dt }}</small></td>
       <td><small>{{ m.para or '— sem destinatário —' }}</small></td><td>{{ m.assunto }}</td>
       <td class="n">{{ (m.anexos|fromjson)|length }}</td>
       <td>{% if m.status == 'enviado' %}<span class="st concluida">Enviado</span> <small>{{ m.enviado_em|dt }} · {{ m.enviado_por_nome }}</small>
           {% elif m.status == 'erro' %}<span class="st pendente">Erro</span>{% else %}<span class="st andamento">Rascunho</span>{% endif %}</td>
       <td><a href="{{ url_for('email_editar', eid=m.id) }}">abrir</a></td>
     </tr>
-  {% else %}<tr><td colspan="7" class="vazio">Nenhum e-mail. Os rascunhos são criados quando uma empresa é finalizada.</td></tr>
+  {% else %}<tr><td colspan="8" class="vazio">Nenhum e-mail. Os rascunhos são criados quando uma empresa é finalizada.</td></tr>
   {% endfor %}
   </tbody>
 </table>

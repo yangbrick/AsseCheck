@@ -11,10 +11,24 @@
   <label>Regime<input name="regime" value="{{ e.regime or '' }}" list="regimes"></label>
   <div class="form-linha"><label style="flex:1">Cidade <small>(opcional)</small><input name="cidade" value="{{ e.cidade or '' }}"></label>
     <label>UF<input name="uf" value="{{ e.uf or '' }}" size="2" maxlength="2"></label></div>
-  <label>E-mail da empresa <small>(opcional; vários separados por ;)</small><input name="email" value="{{ e.email or '' }}" placeholder="exemplo@email.com"></label>
+  <div class="campo-cond" data-obrigacoes="{{ nomes_obrigacoes()|tojson|forceescape }}">
+    <div class="rot-cond"><span>E-mail da empresa (Para) <small>(opcional; vários separados por ;)</small></span>
+      <button type="button" class="btn mini" data-cc="criar" title="Clique dentro de um endereço e depois aqui: esse endereço só recebe quando o imposto estiver no e-mail">{{ ic('bandeira') }} Tornar condicional</button>
+      <button type="button" class="btn mini" data-cc="remover" title="O endereço onde está o cursor volta a receber sempre">Remover condição</button></div>
+    <input name="email" value="{{ e.email or '' }}" placeholder="exemplo@email.com" autocomplete="off">
+  </div>
+  <p class="dica"><small><b>Para condicional:</b> igual ao Cc. Ex.: <code>exemplo@email.com [DIFAL]</code> só entra no Para quando o DIFAL estiver no e-mail; os outros endereços entram sempre.</small></p>
 <p class="dica"><small>O próximo rascunho vem com: <b>{{ para_proximo or '(vazio)' }}</b>. Depois de cada envio passa a vir o "Para" usado; se a pessoa trocar o endereço sugerido por outro, o próximo vem vazio. Trocar o e-mail acima faz voltar a vir ele.</small></p>
   <label class="check"><input type="checkbox" name="sem_email" value="1" {{ 'checked' if e.sem_email }}> Sem e-mail para esta empresa <small>(não cobra o envio de e-mail no início)</small></label>
   <label>Pasta da empresa <small>(opcional; usada como {pasta} no caminho dos anexos)</small><input name="pasta" value="{{ e.pasta or '' }}" placeholder="C:\Clientes\Empresa X"></label>
+  <fieldset id="pastas"><legend>Pasta de notas e certificado digital</legend>
+    <label>Pasta de notas da empresa <small>(o botão "Abrir pasta" abre a da competência selecionada)</small>
+      <input name="pasta_notas" value="{{ e.pasta_notas or '' }}" placeholder="ex.: {pasta}\Notas\AAAA\MM-AAAA"></label>
+    <small>Valem <code>AAAA</code>/<code>{aaaa}</code> (ano), <code>MM</code>/<code>{mm}</code> (mês), <code>AA</code>/<code>{aa}</code> (ano com 2 dígitos), <code>{aaaa_ant}</code>/<code>{mm_ant}</code> (competência anterior), <code>{aaaa_prox}</code>/<code>{mm_prox}</code> (seguinte), <code>{pasta}</code>, <code>{codigo}</code> e <code>{cnpj}</code>.
+    {% if pasta_notas_atual %}Em {{ comp|comp }} fica: <code>{{ pasta_notas_atual }}</code>{% endif %}</small>
+    <label>Certificado digital <small>(caminho do arquivo .pfx / .p12)</small>
+      <input name="certificado" value="{{ e.certificado or '' }}" placeholder="ex.: C:\Certificados\Empresa X.pfx"></label>
+  </fieldset>
   <label>Modelo de checklist <small>(a troca vale a partir de {{ comp|comp }}; competências anteriores não mudam)</small>
     <select name="modelo_id">{% for m in modelos %}<option value="{{ m.id }}" {{ 'selected' if m.id == modelo_e }}>{{ m.nome }}</option>{% endfor %}</select></label>
   <fieldset><legend>Obrigações / impostos que a empresa tem</legend>
@@ -60,6 +74,13 @@
     {% else %}<p class="vazio">Nenhum ainda. Ficam guardados aqui quando um e-mail é enviado, e aparecem como sugestão ao clicar no "Para" do rascunho.</p>{% endfor %}
     {% if destinatarios %}<p><small>Marque os que não servem mais e clique em Excluir. Eles saem das sugestões e do próximo rascunho.</small></p>
     <button class="btn btn-perigo" onclick="return confirm('Excluir os e-mails marcados da lista desta empresa?')">Excluir marcados</button>{% endif %}
+  </fieldset>
+</form>
+<form method="post" class="form-col estreito zona-perigo" onsubmit="var r=prompt('Apagar de vez a empresa ' + {{ e.nome|tojson|forceescape }} + ', com todas as competências, checklists e e-mails dela?\nAntes é feita uma cópia do banco em backups_automaticos.\nSe só não vai mais atender a empresa, prefira desmarcar Ativa (inativar).\n\nDigite APAGAR para confirmar:'); if(!r||r.trim().toUpperCase()!=='APAGAR')return false; this.confirma.value='APAGAR'; return true;">
+  <input type="hidden" name="_csrf" value="{{ csrf() }}"><input type="hidden" name="acao" value="apagar"><input type="hidden" name="confirma" value="">
+  <fieldset><legend>Apagar empresa</legend>
+    <p><small>Apaga de vez a empresa e tudo dela (competências, checklist, e-mails). Os logs ficam. Para só deixar de atender, desmarque <b>Ativa</b> acima e salve.</small></p>
+    <button class="btn btn-perigo">{{ ic('lixeira') }} Apagar empresa</button>
   </fieldset>
 </form>
 <datalist id="regimes"><option>Simples Nacional</option><option>Lucro Presumido</option><option>Lucro Real</option><option>MEI</option><option>Imune/Isenta</option></datalist>

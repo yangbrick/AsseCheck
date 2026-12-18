@@ -3,12 +3,17 @@
 {% block title %}E-mail · {{ m.empresa }}{% endblock %}
 {% block content %}
 <p class="migalha"><a href="{{ url_for('emails') }}">{{ ic('voltar') }} E-mails</a> · <a href="{{ url_for('tarefa', empresa_id=m.empresa_id) }}">{{ m.codigo ~ ' · ' if m.codigo }}{{ m.empresa }}</a></p>
-<h1>E-mail · {{ m.empresa }} <small>competência {{ m.competencia|comp }}</small></h1>
+<h1>E-mail · {{ m.empresa }} <small>competência <b>{{ m.competencia|comp }}</b></small></h1>
 <div class="info-tarefa">
   {% if m.status == 'enviado' %}<span class="st concluida">Enviado</span><span>Em {{ m.enviado_em|dt }} por {{ m.enviado_por_nome }}</span>
   {% elif m.status == 'erro' %}<span class="st pendente">Erro no envio</span><span class="erro-txt">{{ m.erro }}</span>
   {% else %}<span class="st andamento">Rascunho</span>{% endif %}
+  <span>Competência <b>{{ m.competencia|comp }}</b></span>
   <span>Criado em {{ m.criado_em|dt }}{{ ' por ' ~ m.criado_por_nome if m.criado_por_nome }}</span>
+  {% if m.status != 'enviado' %}
+    {% if m.editado %}<span>Editado em {{ m.atualizado_em|dt }}: não é mais refeito sozinho</span>
+    {% elif m.montado_em %}<span title="Enquanto ninguém editar, o rascunho é refeito pela configuração de e-mail toda vez que é aberto">Atualizado pela configuração em {{ m.montado_em|dt }}</span>{% endif %}
+  {% endif %}
 </div>
 
 {% if m.status == 'enviado' %}
@@ -25,6 +30,7 @@
 {% else %}
 <form method="post" enctype="multipart/form-data" class="form-email" id="form-email">
   <input type="hidden" name="_csrf" value="{{ csrf() }}">
+  <input type="hidden" name="alterado" value="0">
   <div class="email-cab">
     <label>Para<input name="para" value="{{ m.para or '' }}" placeholder="e-mail da empresa (vários separados por ;)" autocomplete="off" data-sugestoes="{{ usados|tojson|forceescape }}"></label>
     <label>Cc<input name="cc" value="{{ m.cc or '' }}" placeholder="opcional"></label>
@@ -59,9 +65,10 @@
   <div class="acoes">
     <button class="btn primario" name="acao" value="salvar">Salvar rascunho</button>
     <button class="btn" name="acao" value="procurar" title="Procura de novo os arquivos pelos modelos de caminho">Procurar anexos</button>
+    {% if m.tarefa_id %}<button class="btn" name="acao" value="atualizar" formnovalidate onclick="return confirm('Refazer o rascunho pela configuração de e-mail atual? As mudanças feitas à mão neste rascunho serão perdidas.')" title="Refaz assunto, texto, assinatura, destinatários e anexos pela configuração de e-mail atual">Atualizar pela configuração</button>{% endif %}
     <button class="btn btn-enviar" name="acao" value="enviar">Enviar agora</button>
     <button class="btn btn-perigo" name="acao" value="excluir" formnovalidate onclick="return confirm('Excluir este rascunho?')">Excluir rascunho</button>
-    <small>O rascunho fica salvo: você pode enviar depois. Depois do envio ele aparece como "Enviado".</small>
+    <small>O rascunho fica salvo: você pode enviar depois. Enquanto ninguém mexer nele, é refeito pela configuração de e-mail toda vez que for aberto; depois de editado, só pelo botão "Atualizar pela configuração".</small>
   </div>
 </form>
 {% endif %}

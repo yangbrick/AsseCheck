@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Todas as empresas{% endblock %}
+{% block content %}
+<h1>Todas as empresas <small>consulta do escritório</small></h1>
+<p><small>Todas as empresas, de todos os responsáveis, só para consulta. Clique numa empresa para ver o cadastro e as observações. Qualquer pessoa pode adicionar ou apagar observações.</small></p>
+<form method="get" class="filtros">
+  <input name="q" value="{{ q }}" placeholder="Buscar nome, código, CNPJ ou cidade">
+  <select name="mostrar" onchange="this.form.submit()">
+    <option value="ativas" {{ 'selected' if mostrar=='ativas' }}>Ativas</option>
+    <option value="inativas" {{ 'selected' if mostrar=='inativas' }}>Inativas</option>
+    <option value="com_obs" {{ 'selected' if mostrar=='com_obs' }}>Com observação</option>
+    <option value="todas" {{ 'selected' if mostrar=='todas' }}>Todas</option>
+  </select>
+  <button class="btn">Filtrar</button>
+  <span class="resumo">{{ rows|length }} empresa(s)</span>
+</form>
+<table class="tabela">
+  <thead><tr><th>Cód.</th><th>Empresa</th><th>CNPJ</th><th>Regime</th><th>Cidade</th><th>UF</th><th>Responsáveis</th><th>Observações</th></tr></thead>
+  <tbody>
+  {% for e in rows %}
+    <tr class="clicavel {{ 'inativo' if not e.ativa }}" data-href="{{ url_for('empresa_ver', eid=e.id) }}">
+      <td>{{ e.codigo or '' }}</td><td><a href="{{ url_for('empresa_ver', eid=e.id) }}">{{ e.nome }}</a>{{ ' (inativa)' if not e.ativa }}</td>
+      <td>{{ e.cnpj or '' }}</td><td>{{ e.regime or '' }}</td><td>{{ e.cidade or '' }}</td><td>{{ e.uf or '' }}</td>
+      <td><small>{{ e.responsaveis or '— sem responsável —' }}</small></td>
+      <td>{% if e.n_obs %}<small title="{{ e.ultima_obs }}"><b>{{ e.n_obs }}</b> · {{ e.ultima_obs|truncate(50) }}</small>{% endif %}</td>
+    </tr>
+  {% else %}<tr><td colspan="8" class="vazio">Nenhuma empresa.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

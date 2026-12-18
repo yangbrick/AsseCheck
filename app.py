@@ -37,7 +37,7 @@ import unicodedata
 import simples
 import guias as guias_mod
 
-VERSION = "1.15"
+VERSION = "1.16"
 
 
 # --------------------------------------------------------------------------
@@ -235,6 +235,7 @@ def init_db():
                 con.execute(f"ALTER TABLE {tabela} ADD COLUMN {d}")
     add_cols("empresas", ["anexos TEXT", "exportacao INTEGER NOT NULL DEFAULT 0"])
     add_cols("tarefas", ["rbt12_informado REAL"])
+    add_cols("tarefas", ["rbt12_ext_informado REAL"])  # v1.16: RBT12 da exportação (mercado externo)
     add_cols("usuarios", ["apagado INTEGER NOT NULL DEFAULT 0"])
     con.executescript("""
         CREATE TABLE IF NOT EXISTS faturamento(
@@ -341,6 +342,12 @@ def init_db():
                           "smtp_senha TEXT", "email_remetente TEXT", "email_nome TEXT"])
     add_cols("empresas", ["para_sugerido TEXT"])
     add_cols("emails", ["para_sugerido TEXT"])
+    # v1.16: rascunho refeito ao abrir enquanto ninguém editou; campos novos da empresa; observações gerais
+    add_cols("emails", ["editado INTEGER NOT NULL DEFAULT 1", "extras TEXT", "montado_em TEXT"])
+    add_cols("empresas", ["certificado TEXT", "pasta_notas TEXT"])
+    con.execute("CREATE TABLE IF NOT EXISTS empresa_obs("
+                "id INTEGER PRIMARY KEY, empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE, "
+                "texto TEXT NOT NULL, usuario_id INTEGER, criado_em TEXT)")
     con.execute("CREATE TABLE IF NOT EXISTS empresa_destinatarios("
                 "empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE CASCADE, "
                 "email TEXT NOT NULL COLLATE NOCASE, usado_em TEXT, UNIQUE(empresa_id, email))")
@@ -601,6 +608,7 @@ def inject():
         "pode": pode,
         "pode_atribuir": pode_atribuir,
         "pode_editar_empresa": pode_editar_empresa,
+        "pode_acessar": pode_acessar,
         "PERFIS": PERFIS,
         "n_pedidos": n_pedidos,
         "n_rascunhos": n_rascunhos(),
@@ -1039,6 +1047,54 @@ def resumo(tarefas):
 # --------------------------------------------------------------------------
 # Telas principais
 # --------------------------------------------------------------------------
+FAIXAS_TEMPO = [("até 15min", 15 * 60), ("15 a 30min", 30 * 60), ("30min a 1h", 3600), ("1 a 2h", 7200),
+                ("2 a 4h", 4 * 3600), ("mais de 4h", None)]
+
+
+def faixas_progresso(tarefas):
+    """Empresas em andamento por quanto do checklist já foi feito (0-25%, 25-50%, 50-75%, 75-100%)."""
+    out = [0, 0, 0, 0]
+    for t in tarefas:
+        if t["status"] == "andamento":
+            p = (t["feitos"] or 0) / t["n_itens"] if t["n_itens"] else 0
+            out[min(3, int(p * 4))] += 1
+    return out
+
+
+def historico_fechamento(comp, usuario_id=None, n=6):
+    """v1.16: para os gráficos do início, as últimas `n` competências (até a atual): empresas, concluídas,
+    tempo médio e quantas empresas fecharam em cada faixa de tempo. Não cria competências."""
+    comps = [comp_mais(comp, -i) for i in range(n - 1, -1, -1)]
+    sql = ("SELECT t.empresa_id, t.competencia, t.status, t.iniciado_em, t.finalizado_em, t.tempo_acumulado, "
+           "t.reaberto_em FROM tarefas t JOIN empresas e ON e.id=t.empresa_id WHERE e.ativa=1 "
+           f"AND t.competencia IN ({','.join('?' * len(comps))})")
+    args = list(comps)
+    if usuario_id:
+        sql += " AND t.empresa_id IN (SELECT empresa_id FROM usuario_empresa WHERE usuario_id=?)"
+        args.append(usuario_id)
+    por = {c: [] for c in comps}
+    for t in db().execute(sql, args):
+        por[t["competencia"]].append(t)
+    out = []
+    for c in comps:
+        ts = por[c]
+        concl = [t for t in ts if t["status"] == "concluida"]
+        tempos = [x for x in (tempo_seg(t) for t in concl if t["iniciado_em"]) if x]
+        faixas = [0] * len(FAIXAS_TEMPO)
+        for x in tempos:
+            for i, (_, lim) in enumerate(FAIXAS_TEMPO):
+                if lim is None or x <= lim:
+                    faixas[i] += 1
+                    break
+        out.append({"comp": c, "rot": fmt_comp(c), "total": len(ts), "concluidas": len(concl),
+                    "nao_iniciadas": sum(1 for t in ts if t["status"] == "pendente"),
+                     "pct": round(len(concl) * 100 / len(ts), 1) if ts else 0,
+                     "tempo_medio_seg": sum(tempos) // len(tempos) if tempos else 0,
+                     "tempo_medio": fmt_dur(sum(tempos) // len(tempos)) if tempos else "", "faixas": faixas,
+                     "com_tempo": len(tempos)})
+    return out
+
+
 @app.route("/")
 @login_required
 def dashboard():
@@ -1074,9 +1130,14 @@ def dashboard():
     graf = {"meu": ctx["r"], "minhas": [
         {"id": t["empresa_id"], "nome": t["nome"], "status": t["status"], "seg": tempo_seg(t) or 0, "tempo": f_dur(t),
          "feitos": t["feitos"], "itens": t["n_itens"]} for t in minhas]}
+    graf["hist_meu"] = historico_fechamento(comp, g.user["id"])
+    graf["prog_meu"] = faixas_progresso(minhas)
     if ctx.get("geral"):
         graf["geral"] = ctx["geral"]
         graf["equipe"] = [dict(ru, nome=u["nome"], id=u["id"]) for u, ru in ctx["por_usuario"]]
+        graf["hist_geral"] = historico_fechamento(comp, None)
+        graf["prog_geral"] = faixas_progresso(todas)
+    graf["faixas"] = [f[0] for f in FAIXAS_TEMPO]
     ctx["graficos"] = graf
     return render_template("dashboard.html", **ctx)
 
@@ -1255,6 +1316,65 @@ def empresas():
     return render_template("empresas.html", tarefas=tarefas, status=status, busca=busca, usuarios=usuarios,
                            ordem=ordem, ordens=minhas_ordens(), ORDENS_FIXAS=ORDENS_FIXAS,
                            filtro_usuario=filtro_usuario, itens=itens_modelo(comp), r=resumo(tarefas))
+
+
+@app.route("/todas-empresas")
+@login_required
+def todas_empresas():
+    """v1.16: todas as empresas do escritório para qualquer usuário (só leitura), com o responsável e as
+    observações gerais."""
+    q = request.args.get("q", "").strip()
+    mostrar = request.args.get("mostrar", "ativas")
+    sql = ("SELECT e.*, (SELECT GROUP_CONCAT(u.nome, ', ') FROM usuario_empresa ue JOIN usuarios u "
+           "ON u.id=ue.usuario_id WHERE ue.empresa_id=e.id AND u.ativo=1) AS responsaveis, "
+           "(SELECT COUNT(*) FROM empresa_obs o WHERE o.empresa_id=e.id) AS n_obs, "
+           "(SELECT o.texto FROM empresa_obs o WHERE o.empresa_id=e.id ORDER BY o.id DESC LIMIT 1) AS ultima_obs "
+           "FROM empresas e WHERE 1=1")
+    args = []
+    if mostrar == "ativas":
+        sql += " AND e.ativa=1"
+    elif mostrar == "inativas":
+        sql += " AND e.ativa=0"
+    elif mostrar == "com_obs":
+        sql += " AND EXISTS (SELECT 1 FROM empresa_obs o WHERE o.empresa_id=e.id)"
+    if q:
+        sql += " AND (e.nome LIKE ? OR e.codigo LIKE ? OR e.cnpj LIKE ? OR e.cidade LIKE ?)"
+        args += [f"%{q}%"] * 4
+    rows = db().execute(sql + " ORDER BY CAST(e.codigo AS INTEGER), e.codigo, e.nome", args).fetchall()
+    return render_template("todas_empresas.html", rows=rows, q=q, mostrar=mostrar)
+
+
+@app.route("/todas-empresas/<int:eid>", methods=["GET", "POST"])
+@login_required
+def empresa_ver(eid):
+    e = db().execute("SELECT e.*, (SELECT GROUP_CONCAT(u.nome, ', ') FROM usuario_empresa ue JOIN usuarios u "
+                     "ON u.id=ue.usuario_id WHERE ue.empresa_id=e.id AND u.ativo=1) AS responsaveis "
+                     "FROM empresas e WHERE e.id=?", (eid,)).fetchone()
+    if e is None:
+        abort(404)
+    if request.method == "POST":
+        acao = request.form.get("acao")
+        if acao == "obs_nova":
+            texto = request.form.get("texto", "").strip()
+            if texto:
+                db().execute("INSERT INTO empresa_obs(empresa_id, texto, usuario_id, criado_em) VALUES(?,?,?,?)",
+                             (eid, texto[:4000], g.user["id"], agora()))
+                log("Adicionou observação da empresa", eid, detalhe=texto[:300])
+        elif acao == "obs_apagar":
+            oid = request.form.get("obs_id", "")
+            o = db().execute("SELECT * FROM empresa_obs WHERE id=? AND empresa_id=?",
+                             (int(oid) if oid.isdigit() else 0, eid)).fetchone()
+            if o is not None:
+                db().execute("DELETE FROM empresa_obs WHERE id=?", (o["id"],))
+                log("Apagou observação da empresa", eid, detalhe=o["texto"][:300])
+        db().commit()
+        return redirect(url_for("empresa_ver", eid=eid) + "#obs")
+    obs = db().execute("SELECT o.*, u.nome AS autor FROM empresa_obs o LEFT JOIN usuarios u ON u.id=o.usuario_id "
+                       "WHERE o.empresa_id=? ORDER BY o.id DESC", (eid,)).fetchall()
+    t = db().execute("SELECT * FROM tarefas WHERE empresa_id=? AND competencia=?", (eid, comp_atual())).fetchone()
+    return render_template("empresa_ver.html", e=e, obs=obs, t=t, obrigacoes=obrigacoes_da_empresa(eid),
+                           modelo=nome_modelo(modelo_da_empresa(eid, comp_atual())), anexos_e=anexos_de(e),
+                           ANEXOS=simples.ANEXOS)
 
 
 def get_tarefa(empresa_id, comp):
@@ -1523,38 +1643,59 @@ def painel_simples(emp, t):
     comp = t["competencia"]
     fat = {r["anexo"]: r for r in db().execute("SELECT * FROM faturamento WHERE tarefa_id=?", (t["id"],))
            if r["anexo"] in anexos}
-    receita_mes = sum((r["receita_interna"] or 0) + (r["receita_exportacao"] or 0) for r in fat.values())
+    receita_int_mes = sum((r["receita_interna"] or 0) for r in fat.values())
+    receita_ext_mes = sum((r["receita_exportacao"] or 0) for r in fat.values()) if emp["exportacao"] else 0
+    receita_mes = receita_int_mes + receita_ext_mes
     # RBT12 = só os 12 meses anteriores (em 12/2026: de 12/2025 a 11/2026), somando só os anexos marcados
     # hoje na empresa (v1.12: valor de anexo desmarcado fica guardado, mas não aparece nem soma).
+    # v1.16: mercado interno e exportação separados, cada um com sua faixa e seus limites.
     meses = [comp_mais(comp, -i) for i in range(12, 0, -1)]
     marc = ",".join("?" * len(anexos)) or "''"
-    tot = {r[0]: r[1] for r in db().execute(
-        "SELECT t.competencia, SUM(COALESCE(f.receita_interna,0)+COALESCE(f.receita_exportacao,0)) "
-        "FROM tarefas t JOIN faturamento f ON f.tarefa_id=t.id WHERE t.empresa_id=? AND t.competencia>=? "
-        f"AND t.competencia<? AND f.anexo IN ({marc}) GROUP BY t.competencia",
-        [emp["id"], meses[0], comp] + anexos)}
-    historico = [{"comp": m, "valor": tot.get(m)} for m in meses]
+    tot_i, tot_x = {}, {}
+    for r in db().execute(
+            "SELECT t.competencia, SUM(COALESCE(f.receita_interna,0)), SUM(COALESCE(f.receita_exportacao,0)) "
+            "FROM tarefas t JOIN faturamento f ON f.tarefa_id=t.id WHERE t.empresa_id=? AND t.competencia>=? "
+            f"AND t.competencia<? AND f.anexo IN ({marc}) GROUP BY t.competencia",
+            [emp["id"], meses[0], comp] + anexos):
+        tot_i[r[0]], tot_x[r[0]] = r[1] or 0, (r[2] or 0) if emp["exportacao"] else 0
+    historico = [{"comp": m, "valor": (tot_i[m] + tot_x[m]) if m in tot_i else None,
+                  "interno": tot_i.get(m), "externo": tot_x.get(m)} for m in meses]
     n_meses = sum(1 for h in historico if h["valor"] is not None)
     if n_meses == 12:
-        modo, rbt12 = "automatico", round(sum(tot.values()), 2)
-    elif t["rbt12_informado"] is not None:
-        modo, rbt12 = "informado", t["rbt12_informado"]
+        modo = "automatico"
+        rbt12, rbt12_ext = round(sum(tot_i.values()), 2), round(sum(tot_x.values()), 2)
+    elif t["rbt12_informado"] is not None or (emp["exportacao"] and t["rbt12_ext_informado"] is not None):
+        modo = "informado"
+        rbt12 = t["rbt12_informado"] if t["rbt12_informado"] is not None else round(
+            simples.rbt12_proporcional([h["interno"] for h in historico if h["valor"] is not None], receita_int_mes), 2)
+        rbt12_ext = (t["rbt12_ext_informado"] if t["rbt12_ext_informado"] is not None else round(
+            simples.rbt12_proporcional([h["externo"] for h in historico if h["valor"] is not None],
+                                       receita_ext_mes), 2)) if emp["exportacao"] else 0
     else:
         modo = "proporcional"
-        rbt12 = round(simples.rbt12_proporcional([h["valor"] for h in historico if h["valor"] is not None],
-                                                 receita_mes), 2)
+        rbt12 = round(simples.rbt12_proporcional([h["interno"] for h in historico if h["valor"] is not None],
+                                                 receita_int_mes), 2)
+        rbt12_ext = round(simples.rbt12_proporcional([h["externo"] for h in historico if h["valor"] is not None],
+                                                     receita_ext_mes), 2) if emp["exportacao"] else 0
     calc = []
     for a in anexos:
         r = fat.get(a)
         interna = (r["receita_interna"] if r else 0) or 0
         exp = (r["receita_exportacao"] if r else 0) or 0
-        c = simples.calcular(a, rbt12, interna, exp if emp["exportacao"] else 0)
+        c = simples.calcular(a, rbt12, interna, exp if emp["exportacao"] else 0, rbt12_ext)
         c.update(nome=simples.ANEXOS[a], interna=r["receita_interna"] if r else None,
                  exportacao_valor=r["receita_exportacao"] if r else None)
         calc.append(c)
-    return {"anexos": anexos, "calc": calc, "rbt12": rbt12, "modo": modo, "n_meses": n_meses,
-            "historico": historico, "receita_mes": receita_mes, "total": round(sum(c["total"] for c in calc), 2),
-            "avisos": simples.avisos(rbt12), "rbt12_informado": t["rbt12_informado"]}
+    if emp["exportacao"]:
+        av = simples.avisos(rbt12, "mercado interno") + simples.avisos(rbt12_ext, "exportação")
+    else:
+        av = simples.avisos(rbt12)
+    return {"anexos": anexos, "calc": calc, "rbt12": rbt12, "rbt12_ext": rbt12_ext,
+            "rbt12_total": round(rbt12 + rbt12_ext, 2), "modo": modo, "n_meses": n_meses,
+            "historico": historico, "receita_mes": receita_mes, "receita_int_mes": receita_int_mes,
+            "receita_ext_mes": receita_ext_mes, "total": round(sum(c["total"] for c in calc), 2),
+            "avisos": av, "rbt12_informado": t["rbt12_informado"], "rbt12_ext_informado": t["rbt12_ext_informado"],
+            "exportacao": bool(emp["exportacao"])}
 
 
 @app.route("/empresa/<int:empresa_id>/anexos", methods=["POST"])
@@ -1596,7 +1737,12 @@ def faturamento(empresa_id):
     if campo == "rbt12":
         if t["rbt12_informado"] != valor:
             db().execute("UPDATE tarefas SET rbt12_informado=? WHERE id=?", (valor, t["id"]))
-            log("Informou RBT12", empresa_id, comp, "removido" if valor is None else f"R$ {f_brl(valor)}")
+            log("Informou RBT12" + (" mercado interno" if emp["exportacao"] else ""), empresa_id, comp,
+                "removido" if valor is None else f"R$ {f_brl(valor)}")
+    elif campo == "rbt12_ext":
+        if t["rbt12_ext_informado"] != valor:
+            db().execute("UPDATE tarefas SET rbt12_ext_informado=? WHERE id=?", (valor, t["id"]))
+            log("Informou RBT12 exportação", empresa_id, comp, "removido" if valor is None else f"R$ {f_brl(valor)}")
     else:
         tipo, _, anexo = campo.partition("_")
         if tipo not in ("interna", "exportacao") or anexo not in anexos_de(emp):
@@ -2257,7 +2403,8 @@ VARIAVEIS_AJUDA = [
     ("hora_envio", "hora do envio"), ("hoje", "data de criação do rascunho"), ("usuario", "quem gerou"),
     ("responsaveis", "responsáveis pela empresa"), ("escritorio", "nome do remetente"),
     ("das", "DAS estimado (Simples)"), ("faturamento", "faturamento do mês (Simples)"),
-    ("rbt12", "RBT12 (Simples)"), ("aliquota", "alíquota efetiva (Simples)"),
+    ("rbt12", "RBT12 do mercado interno (Simples)"), ("rbt12_externo", "RBT12 da exportação (Simples)"),
+    ("aliquota", "alíquota efetiva (Simples)"),
     ("vencimento_das", "vencimento do DAS (dia 20 do mês seguinte)"), ("finalizado_em", "data em que finalizou"),
 ]
 
@@ -2339,7 +2486,7 @@ def variaveis_email(emp, comp, t=None):
          "hoje": datetime.now().strftime("%d/%m/%Y"),
          "usuario": g.user["nome"] if g.get("user") is not None else "", "pasta": emp["pasta"] or "",
          "escritorio": get_config("email_nome", ""), "vencimento_das": vencimento_das(comp),
-         "das": "", "faturamento": "", "rbt12": "", "aliquota": "", "finalizado_em": "",
+         "das": "", "faturamento": "", "rbt12": "", "rbt12_externo": "", "aliquota": "", "finalizado_em": "",
          # para caminhos de anexos
          "aaaa": comp[:4], "mm": comp[5:7], "aa": comp[2:4],
          "aaaa_ant": ant[:4], "mm_ant": ant[5:7], "aa_ant": ant[2:4],
@@ -2354,6 +2501,7 @@ def variaveis_email(emp, comp, t=None):
             v["das"] = "R$ " + f_brl(p["total"])
             v["faturamento"] = "R$ " + f_brl(p["receita_mes"])
             v["rbt12"] = "R$ " + f_brl(p["rbt12"])
+            v["rbt12_externo"] = "R$ " + f_brl(p["rbt12_ext"]) if p["exportacao"] else ""
             v["aliquota"] = " / ".join(f"Anexo {c['anexo']}: {f_pct(c['aliquota_efetiva'])}" for c in p["calc"])
     return v
 
@@ -2384,6 +2532,65 @@ def caminho_modelo(modelo, v, comp):
     for tok, val in (("AAAA", comp[:4]), ("AA", comp[2:4]), ("MM", comp[5:7])):
         c = re.sub(rf"(?<![A-Za-z]){tok}(?![A-Za-z])", val, c)
     return c
+
+
+def limpa_caminho(c):
+    """Tira espaços e aspas que vêm ao copiar o caminho do Explorador ("Copiar como caminho")."""
+    return (c or "").strip().strip('"').strip()
+
+
+def caminho_pasta_notas(emp, comp):
+    """v1.16: pasta de notas da empresa na competência (aceita AAAA, MM, AA, {pasta}, {aaaa_ant}...)."""
+    if not (emp["pasta_notas"] or "").strip():
+        return ""
+    v = {"pasta": (emp["pasta"] or "").rstrip("\\/"), "codigo": emp["codigo"] or "", "empresa": emp["nome"] or "",
+         "cnpj": emp["cnpj"] or ""}
+    ant, prox = comp_mais(comp, -1), comp_mais(comp, 1)
+    v.update({"aaaa_ant": ant[:4], "mm_ant": ant[5:7], "aaaa_prox": prox[:4], "mm_prox": prox[5:7]})
+    return caminho_modelo(emp["pasta_notas"], v, comp)
+
+
+def acesso_local():
+    """O pedido veio do próprio computador onde o AsseCheck roda?"""
+    ip = request.remote_addr or ""
+    return ip.startswith("127.") or ip == "::1" or ip in ips_locais()
+
+
+@app.route("/empresa/<int:empresa_id>/abrir/<tipo>", methods=["POST"])
+@login_required
+def abrir_pasta(empresa_id, tipo):
+    """Botões "Abrir pasta" (notas da competência) e "Certificado". No computador do AsseCheck abre no
+    Explorador; nos outros da rede devolve o caminho para copiar (o navegador não abre pastas do Windows)."""
+    if tipo not in ("notas", "certificado"):
+        abort(404)
+    if not pode_acessar(empresa_id):
+        abort(403)
+    emp = db().execute("SELECT * FROM empresas WHERE id=?", (empresa_id,)).fetchone()
+    if emp is None:
+        abort(404)
+    caminho = caminho_pasta_notas(emp, comp_atual()) if tipo == "notas" else limpa_caminho(emp["certificado"])
+    if not caminho:
+        return {"ok": False, "configurar": url_for("admin_empresa", eid=empresa_id) + "#pastas"}
+    existe = os.path.isdir(caminho) if tipo == "notas" else os.path.isfile(caminho)
+    alvo, aviso = caminho, ""
+    if not existe:
+        pai = os.path.dirname(caminho.rstrip("\\/"))
+        while pai and not os.path.isdir(pai) and os.path.dirname(pai) != pai:
+            pai = os.path.dirname(pai)
+        alvo = pai if pai and os.path.isdir(pai) else ""
+        aviso = f"Não encontrado: {caminho}" + (f". Abrindo a pasta mais próxima que existe: {alvo}" if alvo else "")
+    aberto = False
+    if alvo and acesso_local() and os.name == "nt":
+        try:
+            import subprocess
+            if os.path.isfile(alvo):
+                subprocess.Popen(["explorer", "/select,", alvo])
+            else:
+                subprocess.Popen(["explorer", alvo])
+            aberto = True
+        except OSError:
+            aberto = False
+    return {"ok": True, "caminho": caminho, "alvo": alvo, "aberto": aberto, "existe": existe, "aviso": aviso}
 
 
 EXT_PROIBIDAS = (".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".json", ".py", ".pyc", ".exe", ".bat", ".cmd",
@@ -2578,7 +2785,8 @@ def variaveis_extras(nomes, v):
     return {n: por_cond.get(chave_cond(n), []) for n in nomes}, gerais
 
 
-def novo_rascunho(t, emp, marcadas=None, extras=None):
+def monta_rascunho(t, emp, marcadas=None, extras=None):
+    """Monta o conteúdo do rascunho pela configuração de e-mail atual (sem gravar)."""
     cfg = cfg_email()
     nomes = condicoes_do_modelo()
     if marcadas is None:
@@ -2586,12 +2794,11 @@ def novo_rascunho(t, emp, marcadas=None, extras=None):
     chaves = {chave_cond(n) for n in marcadas}
     v = variaveis_email(emp, t["competencia"], t)
     v.update({k.lower(): x for k, x in (extras or {}).items()})
-    v_sem_envio = {k: x for k, x in v.items() if k not in VARS_NO_ENVIO}
     g.anexos_faltando = []
     anexos, _ = procura_anexos(emp, t["competencia"])
     cc, cco = filtra_cond(cfg["email_cc"], chaves), filtra_cond(cfg["email_cco"], chaves)
     sugerido = para_sugerido(emp)
-    para = sugerido
+    para = filtra_cond(sugerido, chaves)  # v1.16: endereço da empresa pode ser condicional, como o Cc
     partes_html, usadas = "", []
     for msg in mensagens_visiveis(condicional=True):
         if chave_cond(msg["titulo"]) not in chaves:
@@ -2630,18 +2837,47 @@ def novo_rascunho(t, emp, marcadas=None, extras=None):
                      [(t["id"], n) for n in marcadas_chave])
     faltando = g.anexos_faltando
     g.anexos_faltando = None
+    return {"para": para, "cc": cc, "cco": cco, "assunto": assunto, "corpo": limpa_html(corpo), "anexos": anexos,
+            "avisos": faltando, "para_sugerido": sugerido, "marcadas": marcadas_chave,
+            "extras": {k: x for k, x in (extras or {}).items() if x}}
+
+
+def novo_rascunho(t, emp, marcadas=None, extras=None):
+    r = monta_rascunho(t, emp, marcadas, extras)
     eid = db().execute(
         "INSERT INTO emails(tarefa_id, empresa_id, competencia, para, cc, cco, assunto, corpo, anexos, status, "
-        "criado_em, criado_por, atualizado_em, atualizado_por, avisos, para_sugerido) "
-        "VALUES(?,?,?,?,?,?,?,?,?, 'rascunho', ?,?,?,?,?,?)",
-        (t["id"], emp["id"], t["competencia"], para, cc, cco, assunto, limpa_html(corpo),
-         json.dumps(anexos, ensure_ascii=False), agora(), g.user["id"], agora(), g.user["id"],
-         json.dumps(faltando, ensure_ascii=False), sugerido)).lastrowid
+        "criado_em, criado_por, atualizado_em, atualizado_por, avisos, para_sugerido, editado, extras, montado_em) "
+        "VALUES(?,?,?,?,?,?,?,?,?, 'rascunho', ?,?,?,?,?,?,0,?,?)",
+        (t["id"], emp["id"], t["competencia"], r["para"], r["cc"], r["cco"], r["assunto"], r["corpo"],
+         json.dumps(r["anexos"], ensure_ascii=False), agora(), g.user["id"], agora(), g.user["id"],
+         json.dumps(r["avisos"], ensure_ascii=False), r["para_sugerido"],
+         json.dumps(r["extras"], ensure_ascii=False), agora())).lastrowid
     log("Gerou rascunho de e-mail", emp["id"], t["competencia"],
-        f"{len(anexos)} anexo(s); teve: {', '.join(marcadas_chave) or 'nenhuma condição'}"
-        + (f"; não encontrado: {'; '.join(f['caminho'] for f in faltando)}" if faltando else "")
-        + ("" if para else "; sem destinatário"))
+        f"{len(r['anexos'])} anexo(s); teve: {', '.join(r['marcadas']) or 'nenhuma condição'}"
+        + (f"; não encontrado: {'; '.join(f['caminho'] for f in r['avisos'])}" if r["avisos"] else "")
+        + ("" if r["para"] else "; sem destinatário"))
     return eid
+
+
+def remonta_rascunho(m):
+    """v1.16: refaz o rascunho pela configuração atual (assunto, texto, assinatura, Para/Cc/Cco e anexos),
+    com os mesmos impostos marcados. Usado ao abrir um rascunho que ninguém editou e no botão
+    "Atualizar pela configuração"."""
+    t = db().execute("SELECT * FROM tarefas WHERE id=?", (m["tarefa_id"],)).fetchone() if m["tarefa_id"] else None
+    emp = db().execute("SELECT * FROM empresas WHERE id=?", (m["empresa_id"],)).fetchone()
+    if t is None or emp is None:
+        return False
+    marcadas = [r[0] for r in db().execute("SELECT nome FROM tarefa_condicoes WHERE tarefa_id=?", (t["id"],))]
+    try:
+        extras = json.loads(m["extras"] or "{}")
+    except ValueError:
+        extras = {}
+    r = monta_rascunho(t, emp, marcadas, extras)
+    db().execute("UPDATE emails SET para=?, cc=?, cco=?, assunto=?, corpo=?, anexos=?, avisos=?, para_sugerido=?, "
+                 "editado=0, montado_em=? WHERE id=?",
+                 (r["para"], r["cc"], r["cco"], r["assunto"], r["corpo"], json.dumps(r["anexos"], ensure_ascii=False),
+                  json.dumps(r["avisos"], ensure_ascii=False), r["para_sugerido"], agora(), m["id"]))
+    return True
 
 
 def para_sugerido(emp):
@@ -2649,24 +2885,30 @@ def para_sugerido(emp):
     return (emp["email"] or "") if emp["para_sugerido"] is None else emp["para_sugerido"]
 
 
-def lembra_destinatarios(emp, dest, sugerido):
+def lembra_destinatarios(emp, dest, sugerido, chaves=None):
     """Depois do envio: guarda os endereços do Para na empresa e define o que vem no próximo rascunho.
-    Se a pessoa tirou o endereço sugerido e digitou outro, o próximo vem vazio (muda a cada vez)."""
+    Se a pessoa tirou o endereço sugerido e digitou outro, o próximo vem vazio (muda a cada vez).
+    v1.16: endereços condicionais ("x@y.com [DIFAL]") mantêm a condição; os que não entraram neste e-mail
+    porque o imposto não teve continuam no próximo."""
     for e_ in dest:
         db().execute("INSERT INTO empresa_destinatarios(empresa_id, email, usado_em) VALUES(?,?,?) "
                      "ON CONFLICT(empresa_id, email) DO UPDATE SET usado_em=excluded.usado_em",
                      (emp["id"], e_, agora()))
     de_msgs = {x.lower() for (p,) in db().execute("SELECT para FROM email_mensagens WHERE para<>''")
                for x in lista_enderecos(p)}
-    sug = [x.lower() for x in lista_enderecos(sugerido)]
+    chaves = chaves or set()
+    sug_cond = {e_.lower(): c for e_, c in enderecos_cond(sugerido) if "@" in e_}
+    fora = [f"{e_} [{c}]" for e_, c in enderecos_cond(sugerido) if c and chave_cond(c) not in chaves]
+    sug = [x for x, c in sug_cond.items() if not c or chave_cond(c) in chaves]
     enviados = [x.lower() for x in dest]
     tirou = [x for x in sug if x not in enviados]
-    digitou = [x for x in dest if x.lower() not in sug and x.lower() not in de_msgs]
+    digitou = [x for x in dest if x.lower() not in sug_cond and x.lower() not in de_msgs]
     if tirou and digitou:
-        prox = ""
+        prox = fora
     else:  # endereços que vieram de mensagem pronta voltam sozinhos quando a mensagem for usada
-        prox = "; ".join(x for x in dest if x.lower() in sug or x.lower() not in de_msgs)
-    db().execute("UPDATE empresas SET para_sugerido=? WHERE id=?", (prox, emp["id"]))
+        prox = [x + (f" [{sug_cond[x.lower()]}]" if sug_cond.get(x.lower()) else "")
+                for x in dest if x.lower() in sug_cond or x.lower() not in de_msgs] + fora
+    db().execute("UPDATE empresas SET para_sugerido=? WHERE id=?", ("; ".join(prox), emp["id"]))
 
 
 def sem_movimento(t, emp):
@@ -2813,7 +3055,16 @@ def emails():
         sql += " AND m.empresa_id IN (SELECT empresa_id FROM usuario_empresa WHERE usuario_id=?)"
         args.append(g.user["id"])
     rows = db().execute(sql + " ORDER BY m.id DESC LIMIT 500", args).fetchall()
-    return render_template("emails.html", rows=rows, status=status, todas=todas)
+    # v1.16: o contador do menu soma todas as competências; avisa quantos rascunhos estão em outras
+    outras = []
+    if not todas:
+        q = ("SELECT m.competencia, COUNT(*) FROM emails m WHERE m.status<>'enviado' AND m.competencia<>?")
+        a2 = [comp_atual()]
+        if not pode("ver_todas"):
+            q += " AND m.empresa_id IN (SELECT empresa_id FROM usuario_empresa WHERE usuario_id=?)"
+            a2.append(g.user["id"])
+        outras = db().execute(q + " GROUP BY m.competencia ORDER BY m.competencia DESC", a2).fetchall()
+    return render_template("emails.html", rows=rows, status=status, todas=todas, outras=outras)
 
 
 @app.route("/empresa/<int:empresa_id>/email", methods=["GET", "POST"])
@@ -2868,6 +3119,12 @@ def email_editar(eid):
             log("Copiou e-mail", m["empresa_id"], m["competencia"], f"Cópia do e-mail nº {eid}")
             db().commit()
             return redirect(url_for("email_editar", eid=nid))
+        if acao == "atualizar":  # v1.16: descarta as edições e refaz pela configuração atual
+            if remonta_rascunho(m):
+                log("Atualizou rascunho pela configuração", m["empresa_id"], m["competencia"], f"E-mail nº {eid}")
+                flash("Rascunho refeito pela configuração de e-mail atual.", "ok")
+            db().commit()
+            return redirect(url_for("email_editar", eid=eid))
         if acao == "excluir":
             db().execute("DELETE FROM emails WHERE id=?", (eid,))
             log("Excluiu rascunho de e-mail", m["empresa_id"], m["competencia"], m["assunto"])
@@ -2916,9 +3173,12 @@ def email_editar(eid):
             anexos += novos
             flash(f"{len(novos)} anexo(s) novo(s) encontrado(s)." + ("" if procurados else
                   " Nenhum modelo de caminho configurado em Cadastros > E-mail."), "ok" if novos else "erro")
+        editou = request.form.get("alterado") == "1" or acao == "procurar" or \
+            any(f and f.filename for f in request.files.getlist("novos_anexos")) or request.form.getlist("anexos_msg")
         db().execute("UPDATE emails SET para=?, cc=?, cco=?, assunto=?, corpo=?, anexos=?, atualizado_em=?, "
-                     "atualizado_por=? WHERE id=?", (para, cc, cco, assunto, corpo,
-                                                    json.dumps(anexos, ensure_ascii=False), agora(), g.user["id"], eid))
+                     "atualizado_por=?, editado=MAX(editado, ?) WHERE id=?",
+                     (para, cc, cco, assunto, corpo, json.dumps(anexos, ensure_ascii=False), agora(), g.user["id"],
+                      1 if editou else 0, eid))
         if acao == "enviar":
             faltando = [a["nome"] for a in anexos if not os.path.isfile(a["caminho"])]
             dest = lista_enderecos(para)
@@ -2951,7 +3211,9 @@ def email_editar(eid):
                                  "assunto_enviado=?, corpo_enviado=? WHERE id=?",
                                  (agora(), g.user["id"], assunto_env, corpo_env, eid))
                     lembra_destinatarios(emp, dest, m["para_sugerido"] if m["para_sugerido"] is not None
-                                         else (emp["email"] or ""))
+                                         else (emp["email"] or ""), {chave_cond(r[0]) for r in db().execute(
+                                             "SELECT nome FROM tarefa_condicoes WHERE tarefa_id=?",
+                                             (m["tarefa_id"] or 0,))})
                     log("Enviou e-mail", m["empresa_id"], m["competencia"],
                         f"Para {', '.join(dest)}: {assunto_env} ({len(anexos)} anexo(s)) "
                         f"pela conta {conta['email_remetente']}")
@@ -2962,6 +3224,14 @@ def email_editar(eid):
             flash("Rascunho salvo.", "ok")
         db().commit()
         return redirect(url_for("email_editar", eid=eid))
+    # v1.16: rascunho que ninguém editou é refeito a cada abertura (pega mudanças da configuração de e-mail)
+    if m["status"] != "enviado" and not m["editado"] and comp_fechada(m["competencia"]) is None:
+        montado = parse_dt(m["montado_em"]) if m["montado_em"] else None
+        if montado is None or (datetime.now() - montado).total_seconds() > 15:
+            if remonta_rascunho(m):
+                db().commit()
+                m = email_ou_404(eid)
+                anexos = json.loads(m["anexos"] or "[]")
     for a in anexos:
         a["existe"] = os.path.isfile(a["caminho"])
         a["tamanho"] = os.path.getsize(a["caminho"]) if a["existe"] else 0
@@ -3497,6 +3767,21 @@ def admin_empresas():
                     db().execute("UPDATE tarefa_condicoes SET nome=? WHERE nome=?", (novo, o["nome"]))
                     log("Renomeou obrigação", detalhe=f"{o['nome']} → {novo}")
             flash("Obrigações salvas.", "ok")
+        elif acao == "lote" and request.form.get("op") == "apagar":
+            ids = [int(i) for i in request.form.getlist("ids") if i.isdigit() and pode_editar_empresa(int(i))]
+            ids = [r[0] for r in db().execute(f"SELECT id FROM empresas WHERE ativa=0 AND id IN "
+                                              f"({','.join('?' * len(ids))})", ids)] if ids else []
+            if request.form.get("confirma", "").strip().upper() != "APAGAR":
+                flash("Para apagar, digite APAGAR na confirmação.", "erro")
+            elif not ids:
+                flash("Selecione empresas inativas para apagar (empresas ativas precisam ser inativadas antes).", "erro")
+            else:
+                try:
+                    n, arq = apagar_empresas(ids)
+                    flash(f"{n} empresa(s) apagada(s). Backup do banco antes de apagar: {arq}", "ok")
+                except Exception as ex:  # noqa: BLE001
+                    db().rollback()
+                    flash(f"Nada foi apagado: não foi possível fazer o backup do banco ({ex}).", "erro")
         elif acao == "lote":
             ids = [int(i) for i in request.form.getlist("ids") if i.isdigit() and pode_editar_empresa(int(i))]
             op = request.form.get("op")
@@ -3613,7 +3898,8 @@ def admin_empresa(eid):
         for x in tirar:
             db().execute("DELETE FROM empresa_destinatarios WHERE empresa_id=? AND email=?", (eid, x))
         if tirar and e["para_sugerido"]:
-            resto = [x for x in lista_enderecos(e["para_sugerido"]) if x.lower() not in [t.lower() for t in tirar]]
+            resto = [x + (f" [{c}]" if c else "") for x, c in enderecos_cond(e["para_sugerido"])
+                     if "@" in x and x.lower() not in [t.lower() for t in tirar]]
             db().execute("UPDATE empresas SET para_sugerido=? WHERE id=?", ("; ".join(resto), eid))
         if tirar:
             log("Excluiu e-mails usados da empresa", eid, detalhe="; ".join(tirar))
@@ -3624,6 +3910,19 @@ def admin_empresa(eid):
         abort(404)
     if not pode_editar_empresa(eid):
         abort(403)
+    if request.method == "POST" and request.form.get("acao") == "apagar":  # v1.16
+        if request.form.get("confirma", "").strip().upper() != "APAGAR":
+            flash("Para apagar, digite APAGAR na confirmação.", "erro")
+            return redirect(url_for("admin_empresa", eid=eid))
+        try:
+            n, arq = apagar_empresas([eid])
+        except Exception as ex:  # noqa: BLE001
+            db().rollback()
+            flash(f"Nada foi apagado: não foi possível fazer o backup do banco ({ex}).", "erro")
+            return redirect(url_for("admin_empresa", eid=eid))
+        db().commit()
+        flash(f"Empresa {e['nome']} apagada. Backup do banco antes de apagar: {arq}", "ok")
+        return redirect(url_for("admin_empresas"))
     if request.method == "POST":
         nome = request.form.get("nome", "").strip() or e["nome"]
         anexos = anexos_do_form()
@@ -3634,6 +3933,10 @@ def admin_empresa(eid):
                       request.form.get("regime", "").strip(), 1 if request.form.get("ativa") else 0, anexos,
                       exportacao, request.form.get("email", "").strip(), request.form.get("pasta", "").strip(), eid))
         db().execute("UPDATE empresas SET anexos_email=? WHERE id=?", (request.form.get("anexos_email", "").strip(), eid))
+        if "pasta_notas" in request.form:  # v1.16
+            db().execute("UPDATE empresas SET certificado=?, pasta_notas=? WHERE id=?",
+                         (limpa_caminho(request.form.get("certificado", "")),
+                          limpa_caminho(request.form.get("pasta_notas", "")), eid))
         if (request.form.get("email", "").strip()) != (e["email"] or ""):
             # trocou o e-mail do cadastro: o próximo rascunho volta a vir com ele
             db().execute("UPDATE empresas SET para_sugerido=NULL WHERE id=?", (eid,))
@@ -3683,6 +3986,7 @@ def admin_empresa(eid):
                                  (eid,)).fetchall()
     return render_template("admin_empresa.html", e=e, usuarios=usuarios, ANEXOS=simples.ANEXOS,
                            destinatarios=destinatarios, para_proximo=para_sugerido(e),
+                           pasta_notas_atual=caminho_pasta_notas(e, comp_atual()),
                            anexos_e=anexos_de(e), mensagens=msgs, anexos_gerais=cfg_email()["email_anexos"],
                            obrigacoes=obrigacoes_lista(), obr_e=obrigacoes_da_empresa(eid),
                            obr_anexos={r[0]: r[1] for r in db().execute(
@@ -3900,8 +4204,21 @@ def gera_backup_xlsx(comp, ids):
                 ws.append([simples.ANEXOS.get(r["anexo"], r["anexo"]), r["receita_interna"], r["receita_exportacao"]])
             if anexos_de(emp):
                 p = painel_simples(emp, t)
-                ws.append(["RBT12", p["rbt12"], f"({p['modo']})"])
+                if p["exportacao"]:
+                    ws.append(["RBT12 mercado interno", p["rbt12"], f"({p['modo']})"])
+                    ws.append(["RBT12 exportação", p["rbt12_ext"], f"({p['modo']})"])
+                    for c in p["calc"]:
+                        ws.append([f"Anexo {c['anexo']}: alíquota interno / exportação",
+                                   f"{c['faixa'] or '>6'}ª faixa · {f_pct(c['aliquota_efetiva'])}",
+                                   f"{c['faixa_exportacao'] or '>6'}ª faixa · {f_pct(c['aliquota_exportacao'])}"])
+                else:
+                    ws.append(["RBT12", p["rbt12"], f"({p['modo']})"])
+                    for c in p["calc"]:
+                        ws.append([f"Anexo {c['anexo']}: alíquota efetiva",
+                                   f"{c['faixa'] or '>6'}ª faixa · {f_pct(c['aliquota_efetiva'])}"])
                 ws.append(["DAS estimado", p["total"]])
+                for a in p["avisos"]:
+                    ws.append(["Aviso", a])
         emails_t = db().execute("SELECT * FROM emails WHERE tarefa_id=? ORDER BY id", (t["id"],)).fetchall()
         if emails_t:
             ws.append([])
@@ -4045,6 +4362,44 @@ def backup_diario():
         _ultimo_backup["dia"] = hoje
     except Exception as ex:  # noqa: BLE001 - backup nunca derruba o sistema
         print(f"Aviso: backup automático falhou: {ex}")
+
+
+def backup_antes(rotulo):
+    """Cópia do banco antes de uma ação que apaga dados (v1.16). Devolve o caminho ou levanta erro."""
+    pasta = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "backups_automaticos")
+    os.makedirs(pasta, exist_ok=True)
+    destino = os.path.join(pasta, f"antes_{rotulo}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.db")
+    db().commit()
+    dst = sqlite3.connect(destino)
+    db().backup(dst)
+    dst.close()
+    return destino
+
+
+def apagar_empresas(ids):
+    """Apaga de vez as empresas e tudo que é delas (competências, checklist próprio, e-mails, observações).
+    Os logs ficam (com o nome da empresa no detalhe). Faz backup do banco antes."""
+    rows = db().execute(f"SELECT id, codigo, nome, cnpj FROM empresas WHERE id IN ({','.join('?' * len(ids))})",
+                        ids).fetchall() if ids else []
+    if not rows:
+        return 0, None
+    arq = backup_antes("apagar_empresas")
+    for e in rows:
+        eid = e["id"]
+        db().execute("DELETE FROM emails WHERE empresa_id=?", (eid,))
+        db().execute("DELETE FROM tarefas WHERE empresa_id=?", (eid,))
+        db().execute("DELETE FROM empresa_item_oculto WHERE empresa_id=?", (eid,))
+        db().execute("DELETE FROM tarefa_itens WHERE item_id IN (SELECT id FROM checklist_itens WHERE empresa_id=?)",
+                     (eid,))
+        db().execute("DELETE FROM empresa_item_oculto WHERE item_id IN (SELECT id FROM checklist_itens "
+                     "WHERE empresa_id=?)", (eid,))
+        db().execute("UPDATE checklist_itens SET origem_id=NULL WHERE origem_id IN (SELECT id FROM checklist_itens "
+                     "WHERE empresa_id=?)", (eid,))
+        db().execute("DELETE FROM checklist_itens WHERE empresa_id=?", (eid,))
+        db().execute("DELETE FROM empresas WHERE id=?", (eid,))
+        log("Apagou empresa", None, detalhe=f"{(e['codigo'] + ' · ') if e['codigo'] else ''}{e['nome']}"
+            f"{(' · CNPJ ' + e['cnpj']) if e['cnpj'] else ''} (id {eid}); backup: {os.path.basename(arq)}")
+    return len(rows), arq
 
 
 @app.before_request
