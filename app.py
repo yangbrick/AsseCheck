@@ -38,7 +38,7 @@ import simples
 import guias as guias_mod
 import relatorios as relatorios_mod
 
-VERSION = "1.18"
+VERSION = "1.19"
 
 
 # --------------------------------------------------------------------------
@@ -1582,10 +1582,12 @@ def tarefa(empresa_id):
                 elif res == "ok":
                     flash(f"{emp['nome']} finalizada.", "ok")
                     t = db().execute("SELECT * FROM tarefas WHERE id=?", (t["id"],)).fetchone()
-                    if cfg_email()["email_auto"] == "1" and sem_movimento(t, emp):
-                        log("Rascunho não gerado: sem movimento", empresa_id, comp, "DAS zerado e nenhum imposto marcado")
-                        flash("Sem movimento (DAS zerado e nenhum imposto ou retenção marcado): o e-mail não foi gerado. "
-                              "Se precisar avisar o cliente, use o botão \"Gerar rascunho de e-mail\".", "ok")
+                    motivo = motivo_sem_rascunho(t, emp) if cfg_email()["email_auto"] == "1" else None
+                    if motivo:
+                        log("Rascunho não gerado", empresa_id, comp, motivo)
+                        flash(f"E-mail não gerado: {motivo}." + (
+                            "" if matriz_de(emp) else
+                            " Se precisar avisar o cliente, use o botão \"Gerar rascunho de e-mail\"."), "ok")
                     elif cfg_email()["email_auto"] == "1":
                         eid = rascunho_direto(t, emp)
                         db().commit()
@@ -1614,6 +1616,9 @@ def tarefa(empresa_id):
         "LEFT JOIN usuarios ud ON ud.id=p.destinatario_id LEFT JOIN usuarios ur ON ur.id=p.resolvido_por "
         "WHERE p.tarefa_id=? ORDER BY p.id DESC", (t["id"],)).fetchall()
     if anexos_de(emp):
+        aviso_fat = preenche_faturamento(emp, t)  # v1.19: faturamento já vem dos relatórios da pasta de notas
+        if aviso_fat:
+            flash(aviso_fat, "erro")
         painel = painel_simples(emp, t)
     elif precisa_anexo(emp):
         painel = {"sem_anexos": True}  # balão pede para marcar os anexos
@@ -1636,7 +1641,8 @@ def tarefa(empresa_id):
                             "ON u.id=m.enviado_por WHERE m.tarefa_id=? ORDER BY m.id", (t["id"],)).fetchall()
     return render_template("tarefa.html", emp=emp, t=t, tf=t_full[0] if t_full else None, itens=itens, s=painel,
                            emprestimos_t=emprestimo_vigente(empresa_id, comp), trava_emp=trava_emprestimo(empresa_id, comp),
-                           retro=retro, alerta_finalizar=alerta,
+                           retro=retro, alerta_finalizar=alerta, proxima=proxima_do_grupo(emp),
+                           matriz=matriz_de(emp), filiais=filiais_de(emp),
                            emails_t=emails_t, partes_t=partes_t,
                            marcados=marcados, hist=hist, removidos=removidos, grupos=grupos, pedidos=pedidos,
                            aprovadores=usuarios_com_permissao("reabrir", exceto=g.user["id"]),
@@ -1735,27 +1741,154 @@ def f_pct(v):
     return "" if v is None else f"{v:.4f}".replace(".", ",") + "%"
 
 
-def painel_simples(emp, t):
-    """Dados do balão lateral: faturamento do mês, RBT12 (automático, informado ou proporcional) e DAS."""
+def grupo_cnpj(emp):
+    """v1.19: empresas ativas com a mesma raiz de CNPJ (8 primeiros dígitos), em ordem do número da filial.
+    A primeira (a mais perto de 0001) é a matriz. Devolve [] se a empresa não tiver outra com a mesma raiz."""
+    d = relatorios_mod.digitos(emp["cnpj"])
+    if len(d) != 14:
+        return []
+    if "grupos_cnpj" not in g:
+        g.grupos_cnpj = {}
+        for e in db().execute("SELECT * FROM empresas WHERE ativa=1 ORDER BY id"):
+            de = relatorios_mod.digitos(e["cnpj"])
+            if len(de) == 14:
+                g.grupos_cnpj.setdefault(de[:8], []).append(e)
+    lst = list(g.grupos_cnpj.get(d[:8], []))
+    if emp["id"] not in [e["id"] for e in lst]:
+        lst.append(emp)
+    if len(lst) < 2:
+        return []
+    return sorted(lst, key=lambda e: (relatorios_mod.digitos(e["cnpj"])[8:12], e["id"]))
+
+
+def matriz_de(emp):
+    """v1.19: a matriz da empresa, se ela for filial; senão None."""
+    gr = grupo_cnpj(emp)
+    return gr[0] if gr and gr[0]["id"] != emp["id"] else None
+
+
+def filiais_de(emp):
+    """v1.19: as filiais, se a empresa for a matriz de um grupo; senão []."""
+    gr = grupo_cnpj(emp)
+    return gr[1:] if gr and gr[0]["id"] == emp["id"] else []
+
+
+def proxima_do_grupo(emp):
+    """v1.19: botão Próximo da filial: da última filial até a matriz (0003 -> 0002 -> 0001)."""
+    gr = grupo_cnpj(emp)
+    ids = [e["id"] for e in gr]
+    if not gr or ids[0] == emp["id"]:
+        return None
+    return gr[ids.index(emp["id"]) - 1]
+
+
+ANEXOS_MERCADORIA = ("I", "II")
+ANEXOS_SERVICO = ("III", "IV", "V")
+
+
+def faturamento_pelos_relatorios(emp, anexos, n):
+    """v1.19: como os valores dos relatórios entram nos campos de faturamento. Devolve {anexo: (interno, export.)}
+    ou None quando não dá para saber em qual anexo vai cada parte (nunca adivinha)."""
+    exp = bool(emp["exportacao"])
+    merc = round((n.get("saidas") or 0) + (n.get("nfce") or 0), 2)
+    serv = round((n.get("nfse") or 0) + (0 if exp else (n.get("exterior") or 0)), 2)
+    ext = round(n.get("exterior") or 0, 2) if exp else 0
+    if len(anexos) == 1:
+        return {anexos[0]: (round(merc + serv, 2), ext)}
+    out = {}
+    am = [a for a in anexos if a in ANEXOS_MERCADORIA]
+    asv = [a for a in anexos if a in ANEXOS_SERVICO]
+    if merc:
+        if len(am) != 1:
+            return None
+        out[am[0]] = (merc, 0)
+    if serv or ext:
+        if len(asv) != 1:
+            return None
+        i, x = out.get(asv[0], (0, 0))
+        out[asv[0]] = (round(i + serv, 2), round(x + ext, 2))
+    return out
+
+
+def preenche_faturamento(emp, t):
+    """v1.19: ao abrir o checklist, se ninguém informou o faturamento ainda, ele vem dos relatórios da pasta
+    de notas. A pessoa pode mudar depois. Devolve um aviso (texto) quando não deu para preencher sozinho."""
+    anexos = anexos_de(emp)
+    if not anexos or t["status"] == "concluida":
+        return ""
+    if db().execute("SELECT 1 FROM faturamento WHERE tarefa_id=?", (t["id"],)).fetchone():
+        return ""
+    n = conferencia_notas(emp, t["competencia"])
+    if not n or not n.get("tem_algum") or not (n.get("total") or 0):
+        return ""
+    dist = faturamento_pelos_relatorios(emp, anexos, n)
+    if dist is None:
+        return ("Faturamento não preenchido sozinho: a empresa tem mais de um anexo do mesmo tipo e não dá para "
+                f"saber em qual vai cada nota. Relatórios: R$ {f_brl(n['total'])}. Informe por anexo.")
+    for a in anexos:
+        i, x = dist.get(a, (0, 0))
+        db().execute("INSERT OR IGNORE INTO faturamento(tarefa_id, anexo, receita_interna, receita_exportacao, "
+                     "usuario_id, atualizado_em) VALUES(?,?,?,?,?,?)", (t["id"], a, i, x, None, agora()))
+    log("Faturamento preenchido pelos relatórios", emp["id"], t["competencia"],
+        "; ".join(f"Anexo {a}: R$ {f_brl(dist.get(a, (0, 0))[0])}"
+                  + (f" + exportação R$ {f_brl(dist.get(a, (0, 0))[1])}" if emp["exportacao"] else "")
+                  for a in anexos))
+    db().commit()
+    return ""
+
+
+def painel_simples(emp, t, com_notas=True):
+    """Dados do balão lateral: faturamento do mês, RBT12 (automático, informado ou proporcional) e DAS.
+    v1.19: na matriz de um grupo (mesma raiz de CNPJ), o faturamento, o RBT12 e o DAS somam as filiais."""
     anexos = anexos_de(emp)
     comp = t["competencia"]
+    filiais = filiais_de(emp)
+    matriz = matriz_de(emp)
     fat = {r["anexo"]: r for r in db().execute("SELECT * FROM faturamento WHERE tarefa_id=?", (t["id"],))
            if r["anexo"] in anexos}
-    receita_int_mes = sum((r["receita_interna"] or 0) for r in fat.values())
-    receita_ext_mes = sum((r["receita_exportacao"] or 0) for r in fat.values()) if emp["exportacao"] else 0
+    # anexos do cálculo: os da matriz + os das filiais (cada uma com os seus)
+    anexos_calc = list(anexos)
+    soma_fil, fil_info = {}, []
+    for f in filiais:
+        f_anexos = anexos_de(f)
+        tf = db().execute("SELECT * FROM tarefas WHERE empresa_id=? AND competencia=?", (f["id"], comp)).fetchone()
+        rows = [r for r in db().execute("SELECT * FROM faturamento WHERE tarefa_id=?", (tf["id"],))
+                if r["anexo"] in f_anexos] if tf else []
+        fi = sum((r["receita_interna"] or 0) for r in rows)
+        fx = sum((r["receita_exportacao"] or 0) for r in rows) if emp["exportacao"] else 0
+        for r in rows:
+            si, sx = soma_fil.get(r["anexo"], (0, 0))
+            soma_fil[r["anexo"]] = (si + (r["receita_interna"] or 0),
+                                    sx + ((r["receita_exportacao"] or 0) if emp["exportacao"] else 0))
+            if r["anexo"] not in anexos_calc:
+                anexos_calc.append(r["anexo"])
+        fil_info.append({"id": f["id"], "nome": f["nome"], "codigo": f["codigo"], "cnpj": f["cnpj"],
+                         "status": tf["status"] if tf else "pendente", "informado": bool(rows),
+                         "interno": round(fi, 2), "externo": round(fx, 2), "total": round(fi + fx, 2)})
+    anexos_calc.sort(key=lambda a: list(simples.ANEXOS).index(a))
+    own_int = sum((r["receita_interna"] or 0) for r in fat.values())
+    own_ext = sum((r["receita_exportacao"] or 0) for r in fat.values()) if emp["exportacao"] else 0
+    receita_int_mes = own_int + sum(v[0] for v in soma_fil.values())
+    receita_ext_mes = own_ext + sum(v[1] for v in soma_fil.values())
     receita_mes = receita_int_mes + receita_ext_mes
     # RBT12 = só os 12 meses anteriores (em 12/2026: de 12/2025 a 11/2026), somando só os anexos marcados
     # hoje na empresa (v1.12: valor de anexo desmarcado fica guardado, mas não aparece nem soma).
     # v1.16: mercado interno e exportação separados, cada um com sua faixa e seus limites.
+    # v1.19: na matriz, soma também os meses das filiais (cada uma com os anexos dela).
     meses = [comp_mais(comp, -i) for i in range(12, 0, -1)]
-    marc = ",".join("?" * len(anexos)) or "''"
     tot_i, tot_x = {}, {}
-    for r in db().execute(
-            "SELECT t.competencia, SUM(COALESCE(f.receita_interna,0)), SUM(COALESCE(f.receita_exportacao,0)) "
-            "FROM tarefas t JOIN faturamento f ON f.tarefa_id=t.id WHERE t.empresa_id=? AND t.competencia>=? "
-            f"AND t.competencia<? AND f.anexo IN ({marc}) GROUP BY t.competencia",
-            [emp["id"], meses[0], comp] + anexos):
-        tot_i[r[0]], tot_x[r[0]] = r[1] or 0, (r[2] or 0) if emp["exportacao"] else 0
+    for e_ in [emp] + filiais:
+        an = anexos_de(e_)
+        if not an:
+            continue
+        marc = ",".join("?" * len(an))
+        for r in db().execute(
+                "SELECT t.competencia, SUM(COALESCE(f.receita_interna,0)), SUM(COALESCE(f.receita_exportacao,0)) "
+                "FROM tarefas t JOIN faturamento f ON f.tarefa_id=t.id WHERE t.empresa_id=? AND t.competencia>=? "
+                f"AND t.competencia<? AND f.anexo IN ({marc}) GROUP BY t.competencia",
+                [e_["id"], meses[0], comp] + an):
+            tot_i[r[0]] = tot_i.get(r[0], 0) + (r[1] or 0)
+            tot_x[r[0]] = tot_x.get(r[0], 0) + ((r[2] or 0) if emp["exportacao"] else 0)
     historico = [{"comp": m, "valor": (tot_i[m] + tot_x[m]) if m in tot_i else None,
                   "interno": tot_i.get(m), "externo": tot_x.get(m)} for m in meses]
     n_meses = sum(1 for h in historico if h["valor"] is not None)
@@ -1776,13 +1909,15 @@ def painel_simples(emp, t):
         rbt12_ext = round(simples.rbt12_proporcional([h["externo"] for h in historico if h["valor"] is not None],
                                                      receita_ext_mes), 2) if emp["exportacao"] else 0
     calc = []
-    for a in anexos:
+    for a in anexos_calc:
         r = fat.get(a)
-        interna = (r["receita_interna"] if r else 0) or 0
-        exp = (r["receita_exportacao"] if r else 0) or 0
+        si, sx = soma_fil.get(a, (0, 0))
+        interna = ((r["receita_interna"] if r else 0) or 0) + si
+        exp = ((r["receita_exportacao"] if r else 0) or 0) + sx
         c = simples.calcular(a, rbt12, interna, exp if emp["exportacao"] else 0, rbt12_ext)
         c.update(nome=simples.ANEXOS[a], interna=r["receita_interna"] if r else None,
-                 exportacao_valor=r["receita_exportacao"] if r else None)
+                 exportacao_valor=r["receita_exportacao"] if r else None, proprio=a in anexos,
+                 interna_grupo=round(interna, 2), exportacao_grupo=round(exp, 2))
         calc.append(c)
     if emp["exportacao"]:
         av = simples.avisos(rbt12, "mercado interno") + simples.avisos(rbt12_ext, "exportação")
@@ -1792,8 +1927,11 @@ def painel_simples(emp, t):
             "rbt12_total": round(rbt12 + rbt12_ext, 2), "modo": modo, "n_meses": n_meses,
             "historico": historico, "receita_mes": receita_mes, "receita_int_mes": receita_int_mes,
             "receita_ext_mes": receita_ext_mes, "total": round(sum(c["total"] for c in calc), 2),
+            "receita_propria": round(own_int + own_ext, 2), "receita_int_propria": round(own_int, 2),
+            "receita_ext_propria": round(own_ext, 2), "filiais": fil_info,
+            "matriz": {"id": matriz["id"], "nome": matriz["nome"], "codigo": matriz["codigo"]} if matriz else None,
             "avisos": av, "rbt12_informado": t["rbt12_informado"], "rbt12_ext_informado": t["rbt12_ext_informado"],
-            "exportacao": bool(emp["exportacao"]), "notas": conferencia_notas(emp, comp, receita_int_mes, receita_ext_mes)}
+            "exportacao": bool(emp["exportacao"]), "notas": conferencia_notas(emp, comp, own_int, own_ext) if com_notas else None}
 
 
 def conferencia_notas(emp, comp, informado_int=None, informado_ext=None):
@@ -2329,7 +2467,7 @@ def lote():
     if ignorados:
         msg += f" {ignorados} não alterada(s) (já concluídas, com itens pendentes ou sem esse item no checklist)."
     if sem_mov:
-        msg += f" {sem_mov} sem movimento (DAS zerado e nenhum imposto marcado): e-mail não gerado."
+        msg += f" {sem_mov} sem rascunho de e-mail (filial ou nenhum imposto a pagar)."
     flash(msg, "ok" if feitos else "erro")
     return redirect(voltar)
 
@@ -3013,7 +3151,7 @@ def variaveis_email(emp, comp, t=None):
     if t is not None:
         v["finalizado_em"] = f_dt(t["finalizado_em"])[:10] if t["finalizado_em"] else ""
         if anexos_de(emp):
-            p = painel_simples(emp, t)
+            p = painel_simples(emp, t, com_notas=False)
             v["das"] = "R$ " + f_brl(p["total"])
             v["faturamento"] = "R$ " + f_brl(p["receita_mes"])
             v["rbt12"] = "R$ " + f_brl(p["rbt12"])
@@ -3307,6 +3445,9 @@ def monta_rascunho(t, emp, marcadas=None, extras=None):
     nomes = condicoes_do_modelo()
     if marcadas is None:
         marcadas = condicoes_pre_marcadas(t, emp, nomes)
+    sem_das = das_fora(t, emp)  # v1.19: faturamento abaixo de R$ 10,00
+    if sem_das:
+        marcadas = [n for n in marcadas if chave_cond(n) != chave_cond("DAS")]
     chaves = {chave_cond(n) for n in marcadas}
     v = variaveis_email(emp, t["competencia"], t)
     v.update({k.lower(): x for k, x in (extras or {}).items()})
@@ -3328,6 +3469,14 @@ def monta_rascunho(t, emp, marcadas=None, extras=None):
     anexos += [a for a in anexos_obrigacoes(emp, t["competencia"], chaves)
                if a["caminho"] not in [x["caminho"] for x in anexos]]
     vv, avisos_venc = vencimentos_das_guias(anexos, t["competencia"])
+    if sem_das:  # a guia do DAS também fica de fora
+        tirar = [a for a in anexos if imposto_do_anexo(a, (a.get("guia") or {}).get("tipo")) == "DAS"]
+        if tirar:
+            anexos = [a for a in anexos if a not in tirar]
+            vv = {k: x for k, x in vv.items() if k not in ("venctodas", "vencimento_das")}
+            avisos_venc = [x for x in avisos_venc if not x.startswith("DAS")]
+            flash("Faturamento abaixo de R$ 10,00: a guia do DAS não foi anexada (" +
+                  ", ".join(a["nome"] for a in tirar) + ").", "ok")
     manuais = {k.lower() for k in (extras or {}) if (extras or {})[k]}
     v.update({k: x for k, x in vv.items() if k not in manuais})
     # v1.16: o rascunho é refeito a cada abertura, então {cumprimento}, {data_envio} e {hora_envio} já entram
@@ -3429,14 +3578,50 @@ def lembra_destinatarios(emp, dest, sugerido, chaves=None):
     db().execute("UPDATE empresas SET para_sugerido=? WHERE id=?", ("; ".join(prox), emp["id"]))
 
 
-def sem_movimento(t, emp):
-    """Empresa do Simples com DAS e faturamento zerados e nenhum imposto/retenção marcado no checklist."""
-    if not anexos_de(emp):
+FATURAMENTO_MINIMO_DAS = 10.0
+
+
+def das_fora(t, emp):
+    """v1.19: empresa do Simples com faturamento do mês (na matriz, a soma com as filiais) abaixo de R$ 10,00:
+    o DAS não entra no rascunho (nem a condição DAS, nem a guia do DAS)."""
+    if not anexos_de(emp) or matriz_de(emp):
         return False
-    p = painel_simples(emp, t)
-    if (p["total"] or 0) > 0 or (p["receita_mes"] or 0) > 0:
-        return False
-    return not [i for i in impostos_dos_itens(t) if chave_cond(i) != "DAS"]
+    p = painel_simples(emp, t, com_notas=False)
+    return (p["receita_mes"] or 0) < FATURAMENTO_MINIMO_DAS
+
+
+def impostos_a_pagar(t, emp):
+    """v1.19: impostos que a empresa tem a pagar na competência: os itens do checklist ligados a imposto e
+    marcados como Feito, mais o DAS quando a empresa é do Simples e o DAS deu valor (e o faturamento não ficou
+    abaixo de R$ 10,00)."""
+    imp = {chave_cond(i) for i in impostos_dos_itens(t)}
+    if anexos_de(emp):
+        if das_fora(t, emp):
+            imp.discard(chave_cond("DAS"))
+        elif (painel_simples(emp, t, com_notas=False)["total"] or 0) > 0:
+            imp.add(chave_cond("DAS"))
+    return imp
+
+
+def obrigacoes_sem_item(t, emp):
+    """Impostos cadastrados na empresa sem item ligado no checklist (não dá para saber se teve)."""
+    vinculadas = {chave_cond(r[0]) for r in db().execute(
+        f"SELECT DISTINCT ci.obrigacao FROM checklist_itens ci WHERE {aplica(':e', ':c')} "
+        "AND COALESCE(ci.obrigacao,'')<>''", {"e": emp["id"], "c": t["competencia"]})}
+    return [n for n in obrigacoes_da_empresa(emp["id"]) if chave_cond(n) not in vinculadas]
+
+
+def motivo_sem_rascunho(t, emp):
+    """v1.19: por que não gerar o rascunho ao finalizar (None = gera).
+    Filial (mesma raiz de CNPJ, não é a matriz): o e-mail sai pela matriz.
+    Nenhum imposto a pagar: não gera (se a empresa tem imposto sem item ligado no checklist, gera, porque não
+    dá para saber)."""
+    m = matriz_de(emp)
+    if m:
+        return f"filial: o e-mail sai pela matriz ({m['nome']})"
+    if not impostos_a_pagar(t, emp) and not obrigacoes_sem_item(t, emp):
+        return "nenhum imposto a pagar" + (" (faturamento abaixo de R$ 10,00, sem DAS)" if das_fora(t, emp) else "")
+    return None
 
 
 def rascunho_ao_finalizar(t):
@@ -3446,8 +3631,9 @@ def rascunho_ao_finalizar(t):
     if db().execute("SELECT 1 FROM emails WHERE tarefa_id=? AND status<>'enviado'", (t["id"],)).fetchone():
         return None
     emp = db().execute("SELECT * FROM empresas WHERE id=?", (t["empresa_id"],)).fetchone()
-    if sem_movimento(t, emp):
-        log("Rascunho não gerado: sem movimento", emp["id"], t["competencia"], "DAS zerado e nenhum imposto marcado")
+    motivo = motivo_sem_rascunho(t, emp)
+    if motivo:
+        log("Rascunho não gerado", emp["id"], t["competencia"], motivo)
         return "sem_movimento"
     return novo_rascunho(t, emp)
 
@@ -3593,6 +3779,10 @@ def gerar_email(empresa_id):
     if not pode_acessar(empresa_id):
         abort(403)
     t = get_tarefa(empresa_id, comp_atual())
+    m_ = matriz_de(emp)
+    if m_:  # v1.19: filial não gera rascunho; o e-mail sai pela matriz
+        flash(f"Filial: o e-mail sai pela matriz ({m_['nome']}).", "erro")
+        return redirect(url_for("tarefa", empresa_id=m_["id"]))
     if request.method == "POST":  # uso interno/testes: marcações explícitas (a tela foi retirada na 1.11)
         nomes = condicoes_do_modelo()
         por_cond, gerais = variaveis_extras(nomes, variaveis_email(emp, t["competencia"], t))
@@ -4719,7 +4909,7 @@ def gera_backup_xlsx(comp, ids):
             for r in fat:
                 ws.append([simples.ANEXOS.get(r["anexo"], r["anexo"]), r["receita_interna"], r["receita_exportacao"]])
             if anexos_de(emp):
-                p = painel_simples(emp, t)
+                p = painel_simples(emp, t, com_notas=False)
                 if p["exportacao"]:
                     ws.append(["RBT12 mercado interno", p["rbt12"], f"({p['modo']})"])
                     ws.append(["RBT12 exportação", p["rbt12_ext"], f"({p['modo']})"])

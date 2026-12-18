@@ -1,6 +1,29 @@
 ASSECHECK - O QUE MUDOU EM CADA VERSÃO
 ======================================
 
+Versão 1.19 - 18/12/2026
+------------------------
+- Faturamento já preenchido: ao abrir o checklist, se ninguém informou o
+  faturamento ainda, ele vem do total dos relatórios da pasta de notas. Dá
+  para mudar normalmente. Com mais de um anexo, NF-e/NFC-e vão para o anexo
+  de comércio/indústria e NFS-e para o de serviços; se houver dois anexos do
+  mesmo tipo, o AsseCheck não adivinha e avisa para informar por anexo.
+- Matriz e filiais: empresas com a mesma raiz de CNPJ (8 primeiros dígitos)
+  formam um grupo. A de número mais perto de 0001 é a matriz.
+  * Cada filial tem seu checklist e seu faturamento, mas não gera rascunho
+    de e-mail (o e-mail sai pela matriz).
+  * No fim do checklist da filial há o botão "Próximo", que vai da última
+    filial até a matriz (ex.: 0003 -> 0002 -> 0001).
+  * Na matriz, o balão do Simples mostra o faturamento de cada filial e a
+    soma de todas; o RBT12 e o DAS são calculados sobre a soma.
+- DAS com faturamento abaixo de R$ 10,00 (na matriz, a soma com as
+  filiais): o DAS e a guia do DAS não entram no rascunho. Se houver outros
+  impostos, o rascunho sai só com eles.
+- Sem nenhum imposto a pagar: o rascunho não é gerado ao finalizar (o botão
+  "Gerar rascunho de e-mail" continua disponível). Se a empresa tiver um
+  imposto cadastrado sem item ligado no checklist, o rascunho é gerado,
+  porque não dá para saber se teve.
+
 Versão 1.18 - 18/12/2026
 ------------------------
 Tudo na conferência do faturamento pela pasta de notas (balão do Simples):

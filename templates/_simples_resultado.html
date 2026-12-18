@@ -1,3 +1,26 @@
+{% if s.matriz %}
+<div class="grupo-cnpj">
+  <p>{{ ic('aviso') }} <strong>Filial.</strong> O DAS é calculado na matriz
+    <a href="{{ url_for('tarefa', empresa_id=s.matriz.id) }}">{{ s.matriz.codigo ~ ' · ' if s.matriz.codigo }}{{ s.matriz.nome }}</a>,
+    somando o faturamento de todas. Esta filial não gera rascunho de e-mail.</p>
+</div>
+<div class="rbt-linha total"><span>Receita do mês desta filial</span><strong>R$ {{ s.receita_propria|brl }}</strong></div>
+{% else %}
+{% if s.filiais %}
+<div class="grupo-cnpj">
+  <div class="calc-tit">Matriz e filiais (mesma raiz de CNPJ)</div>
+  <table>
+    <tr><td>Esta empresa (matriz)</td><td>R$ {{ s.receita_propria|brl }}</td></tr>
+    {% for f in s.filiais %}
+    <tr><td><a href="{{ url_for('tarefa', empresa_id=f.id) }}">{{ f.codigo ~ ' · ' if f.codigo }}{{ f.nome }}</a>
+      <small>{{ f.cnpj }}{{ ' · finalizada' if f.status == 'concluida' }}{{ ' · faturamento não informado' if not f.informado }}</small></td>
+      <td>R$ {{ f.total|brl }}</td></tr>
+    {% endfor %}
+    <tr><td><strong>Soma de todas</strong></td><td><strong>R$ {{ s.receita_mes|brl }}</strong></td></tr>
+  </table>
+  <p><small>O RBT12 e o DAS abaixo são calculados sobre a soma.</small></p>
+</div>
+{% endif %}
 {% if s.exportacao %}
 <div class="rbt-linha"><span>RBT12 mercado interno</span><strong>R$ {{ s.rbt12|brl }}</strong></div>
 <div class="rbt-linha"><span>RBT12 exportação</span><strong>R$ {{ s.rbt12_ext|brl }}</strong></div>
@@ -33,7 +56,8 @@
   </table>
 </div>
 {% endfor %}
-<div class="rbt-linha total"><span>Receita do mês</span><strong>R$ {{ s.receita_mes|brl }}</strong></div>
+<div class="rbt-linha total"><span>Receita do mês{{ ' (soma)' if s.filiais }}</span><strong>R$ {{ s.receita_mes|brl }}</strong></div>
+{% endif %}
 {% set n = s.notas %}
 {% if n %}
 <div class="conf-notas {{ 'ok' if n.confere else 'dif' if n.tem_algum else '' }}">
@@ -63,8 +87,8 @@
   </table>
   {% if n.confere %}<p class="conf-ok">{{ ic('ok') }} Confere com o faturamento informado.</p>
   {% else %}<p class="conf-dif">{{ ic('aviso') }} Não confere:
-    {% if s.exportacao %}mercado interno informado R$ {{ s.receita_int_mes|brl }} × relatórios R$ {{ n.total_interno|brl }}{% if n.dif_ext %}; exportação informada R$ {{ s.receita_ext_mes|brl }} × relatórios R$ {{ n.exterior|brl }}{% endif %}
-    {% else %}informado R$ {{ s.receita_mes|brl }} × relatórios R$ {{ n.total|brl }} (diferença R$ {{ n.dif_int|brl }}){% endif %}.</p>{% endif %}
+    {% if s.exportacao %}mercado interno informado R$ {{ s.receita_int_propria|brl }} × relatórios R$ {{ n.total_interno|brl }}{% if n.dif_ext %}; exportação informada R$ {{ s.receita_ext_propria|brl }} × relatórios R$ {{ n.exterior|brl }}{% endif %}
+    {% else %}informado R$ {{ s.receita_propria|brl }} × relatórios R$ {{ n.total|brl }} (diferença R$ {{ n.dif_int|brl }}){% endif %}.</p>{% endif %}
   {% endif %}
   {% if n.entradas %}
   <div class="conf-entradas">
@@ -89,8 +113,11 @@
   {% endif %}
 </div>
 {% endif %}
-<div class="rbt-linha total"><span>DAS estimado</span><strong>R$ {{ s.total|brl }}</strong></div>
+{% if not s.matriz %}
+<div class="rbt-linha total"><span>DAS estimado{{ ' (matriz + filiais)' if s.filiais }}</span><strong>R$ {{ s.total|brl }}</strong></div>
+{% if s.receita_mes < 10 %}<p class="conf-dif"><small>{{ ic('aviso') }} Faturamento abaixo de R$ 10,00: o DAS não entra no rascunho do e-mail.</small></p>{% endif %}
 {% for a in s.avisos %}<p class="aviso-senha">{{ a }}</p>{% endfor %}
+{% endif %}
 <details class="hist12">
   <summary>Últimos 12 meses ({{ s.n_meses }}/12)</summary>
   <table>

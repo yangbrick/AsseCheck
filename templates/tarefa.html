@@ -6,6 +6,8 @@
 <div class="info-tarefa">
   <span class="st {{ t.status }}">{{ STATUS_TAREFA[t.status] }}</span>
   {% if emp.cnpj %}<span>CNPJ {{ emp.cnpj }}</span>{% endif %}
+  {% if matriz %}<span class="tag">Filial de <a href="{{ url_for('tarefa', empresa_id=matriz.id) }}">{{ matriz.nome }}</a></span>
+  {% elif filiais %}<span class="tag">Matriz · {{ filiais|length }} filia{{ 'l' if filiais|length == 1 else 'is' }}</span>{% endif %}
   {% if emp.regime %}<span>{{ emp.regime }}</span>{% endif %}
   <span>{% if pode_editar_empresa(emp.id) %}<a href="{{ url_for('admin_empresa', eid=emp.id) }}">editar cadastro</a>{% else %}<a href="{{ url_for('pedir_cadastro', empresa_id=emp.id) }}">pedir alteração no cadastro</a>{% endif %}</span>
   {% if tf and tf.responsaveis %}<span>Responsáveis: {{ tf.responsaveis }}</span>{% endif %}
@@ -120,6 +122,9 @@
       <button class="btn primario" name="acao" value="finalizar" onclick="return confirm({{ (alerta_finalizar ~ 'Finalizar esta empresa? Será registrado seu usuário, a data e o tempo total.')|tojson|forceescape }})">{{ ic('ok') }} Finalizar empresa</button>
       <span id="salvando" class="salvando"></span>
     {% endif %}
+    {% if proxima %}
+      <a class="btn primario" href="{{ url_for('tarefa', empresa_id=proxima.id) }}" title="Filiais com a mesma raiz de CNPJ: da última filial até a matriz">{{ ic('proximo') }} Próximo: {{ 'matriz ' if proxima.id == matriz.id else 'filial ' }}{{ proxima.codigo ~ ' · ' if proxima.codigo }}{{ proxima.nome }}</a>
+    {% endif %}
   </div>
 </form>
 
@@ -204,10 +209,14 @@
     <span><a href="{{ url_for('email_editar', eid=m.id) }}">{{ m.assunto or '(sem assunto)' }}</a>
     {% if m.status == 'enviado' %}<span class="st concluida">Enviado</span> <small>{{ m.enviado_em|dt }} · {{ m.enviado_por_nome }}</small>
     {% elif m.status == 'erro' %}<span class="st pendente">Erro no envio</span>{% else %}<span class="st andamento">Rascunho</span>{% endif %}</span>
-  {% else %}<span class="vazio">Nenhum e-mail.{% if t.status != 'concluida' %} Ao finalizar, o rascunho é gerado com os impostos marcados como Feito no checklist.{% endif %}</span>
+  {% else %}<span class="vazio">Nenhum e-mail.{% if t.status != 'concluida' and not matriz %} Ao finalizar, o rascunho é gerado com os impostos marcados como Feito no checklist.{% endif %}</span>
   {% endfor %}
+  {% if matriz %}
+  <small>Filial: não gera rascunho. O e-mail sai pela matriz, <a href="{{ url_for('tarefa', empresa_id=matriz.id) }}">{{ matriz.nome }}</a>.</small>
+  {% else %}
   <a class="btn" href="{{ url_for('gerar_email', empresa_id=emp.id) }}">Gerar rascunho de e-mail</a>
   <a class="btn" href="{{ url_for('gerar_email', empresa_id=emp.id, novo=1) }}" title="Cria um novo rascunho pelo checklist atual, mesmo já existindo outro">Gerar outro rascunho</a>
+  {% endif %}
   {% if not emp.email %}<small>Empresa sem e-mail no cadastro (opcional).</small>{% endif %}
 </div>
 
@@ -246,7 +255,7 @@
   <p class="balao-info">Anexo(s): <strong>{{ s.anexos|join(', ') }}</strong> · Exportação: <strong>{{ 'sim' if emp.exportacao else 'não' }}</strong>
     {% if pode_editar_empresa(emp.id) %}<a href="{{ url_for('admin_empresa', eid=emp.id) }}">alterar</a>{% else %}<a href="{{ url_for('pedir_cadastro', empresa_id=emp.id) }}">pedir alteração</a>{% endif %}</p>
   <div class="balao-campos">
-    {% for c in s.calc %}
+    {% for c in s.calc if c.proprio %}
     <label>Faturamento Anexo {{ c.anexo }}{{ ' (interno)' if emp.exportacao }}
       <input class="fat" data-campo="interna_{{ c.anexo }}" inputmode="decimal" value="{{ c.interna|brl if c.interna is not none }}" placeholder="0,00" {{ 'disabled' if fechada }}></label>
     {% if emp.exportacao %}
@@ -254,6 +263,7 @@
       <input class="fat" data-campo="exportacao_{{ c.anexo }}" inputmode="decimal" value="{{ c.exportacao_valor|brl if c.exportacao_valor is not none }}" placeholder="0,00" {{ 'disabled' if fechada }}></label>
     {% endif %}
     {% endfor %}
+    {% if not s.matriz %}
     <label>RBT12{{ ' mercado interno' if emp.exportacao }} {% if s.modo == 'automatico' %}<small>(automático)</small>{% else %}<small>(opcional)</small>{% endif %}
       <input class="fat" data-campo="rbt12" inputmode="decimal"
         value="{{ (s.rbt12|brl) if s.modo == 'automatico' else (s.rbt12_informado|brl if s.rbt12_informado is not none) }}"
@@ -265,6 +275,7 @@
         value="{{ (s.rbt12_ext|brl) if s.modo == 'automatico' else (s.rbt12_ext_informado|brl if s.rbt12_ext_informado is not none) }}"
         placeholder="em branco = proporcional" {{ 'disabled' if fechada or s.modo == 'automatico' }}
         title="{{ 'Já há 12 fechamentos: o RBT12 é calculado sozinho' if s.modo == 'automatico' else 'Receita de exportação dos 12 meses anteriores' }}"></label>
+    {% endif %}
     {% endif %}
   </div>
   <p class="salvando" id="balao-status"></p>

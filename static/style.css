@@ -427,3 +427,10 @@ th.ordenavel.ordem-desc::after { content: '\25BC'; opacity: .9; }
 .conf-entradas p, .conf-pulados p { margin: 2px 0; color: #8a4b00; }
 .conf-pulados ul { margin: 2px 0 2px 16px; padding: 0; }
 .conf-origem { color: #666; margin: 4px 0; }
+
+/* v1.19: matriz e filiais (mesma raiz de CNPJ) */
+.grupo-cnpj { border: 1px solid #c9d8ea; background: #f3f7fc; border-radius: 6px; padding: 6px 8px; margin: 6px 0 8px; }
+.grupo-cnpj table { width: 100%; border-collapse: collapse; }
+.grupo-cnpj td { padding: 2px 0; vertical-align: top; }
+.grupo-cnpj td:last-child { text-align: right; white-space: nowrap; }
+.grupo-cnpj p { margin: 4px 0; }
